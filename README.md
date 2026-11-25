@@ -58,6 +58,18 @@ Foi ativada regra WAF de 10 tentativas POST por minuto por IP para `/api/contrib
 
 `npm run test:browser` cobre a interface com API interceptada; instalações novas podem precisar de `npx playwright install chromium`. Relatar separadamente esses testes locais e a gravação real verificada.
 
+## Pendência — autenticação independente e monitoramento do Sheets
+
+Evolução futura, ainda não implementada: reduzir a dependência da autorização OAuth compartilhada com o Hermes e detectar indisponibilidade real antes de novos envios. Houve falha de renovação com `invalid_grant`, compatível com autorização expirada ou revogada, sem confirmação do motivo específico. A autorização foi renovada, o Secret de Production atualizado e a mesma versão republicada; o usuário confirmou a resolução do problema de envio.
+
+- [ ] Avaliar e, mediante aprovação específica, migrar para conta de serviço exclusiva do portal, compartilhando somente a planilha necessária como editora. O backend já suporta esse modo. Manter credenciais exclusivamente no servidor, como Secrets de Production, com proteção e rotação planejada; não alterar ou revogar a autorização do Hermes como parte da migração.
+- [ ] Se OAuth de usuário for mantido, separar o cliente/autorização do portal, solicitar somente os escopos necessários e verificar a configuração de produção no Google Cloud. Aplicativos externos em `Testing` com esses escopos estão sujeitos à validade de sete dias do refresh token; o estado atual do aplicativo não foi confirmado. Autorizações com escopos Gmail também podem ser invalidadas por troca de senha. Nenhuma dessas hipóteses foi comprovada como causa específica do incidente.
+- [ ] Implementar verificação periódica de renovação da autenticação e leitura do cabeçalho da planilha, sem criar contribuições, com alerta ao responsável. Atualmente, `GET /api/collection` verifica apenas a configuração estrutural e o ambiente, não a conectividade ou as permissões efetivas no Google.
+- [ ] Distinguir indisponibilidade temporária de fechamento institucional na interface, evitando novos envios quando a integração estiver indisponível, sem apagar rascunhos nem perder UUID/corpo de tentativas incertas que precisam de reconciliação.
+- [ ] Acrescentar diagnóstico interno por categoria de falha, sem registrar credenciais, tokens ou conteúdo das contribuições. Validar falhas de autenticação, leitura e recuperação com testes sintéticos; qualquer novo envio técnico real depende de autorização específica e releitura exata.
+
+Referência oficial: [expiração e invalidação de refresh tokens](https://developers.google.com/identity/protocols/oauth2#expiration). Esta pendência não autoriza migração, criação de credenciais, alteração de configuração ou nova publicação automaticamente.
+
 ## Histórico — integração Google Forms descontinuada no portal
 
 Na arquitetura anterior, o usuário autorizou publicação do Forms, verificação de prefill e uma resposta identificada como TESTE TÉCNICO — DESCONSIDERAR. Os registros anteriores descrevem confirmação nativa e releitura dos sete campos via API, incorporação desktop/celular e preservação do iframe. Naquela etapa não havia planilha vinculada; a resposta estava no Forms. Esses fatos não comprovam integração com Sheets nem definem o estado atual de publicação de qualquer recurso externo.
