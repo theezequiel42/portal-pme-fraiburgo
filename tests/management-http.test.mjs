@@ -166,7 +166,8 @@ test("sessão válida lista registros escapados", async (t) => {
   const filters = [];
   const send = await setup(t, { list: async (filter) => {
     filters.push(filter);
-    return { records: filter.page === 3 ? [] : [fixture], hasNext: filter.page < 2 && !filter.protocol };
+    return { records: filter.page === 3 ? [] : [fixture], hasNext: filter.page < 2 && !filter.protocol,
+      total: filter.protocol ? 1 : 21 };
   } });
   const cookie = cookieOf(await login(send));
   const read = (query) => send(`/gestao${query}`, { headers: { cookie } });
@@ -182,7 +183,7 @@ test("sessão válida lista registros escapados", async (t) => {
   const last = await read("?page=2");
   assert.match(last.text, /href="\/gestao\?page=1">Anterior/);
   assert.doesNotMatch(last.text, />Próxima/);
-  assert.match((await read("?page=3")).text, /Nenhuma contribuição encontrada/);
+  assert.match((await read("?page=3")).text, /Nenhuma contribuição nesta página/);
   assert.equal((await read(`?protocol=${fixture.request_id}`)).status, 200);
   assert.deepEqual(filters, [{ page: 1, protocol: null }, { page: 2, protocol: null }, { page: 3, protocol: null }, { page: 1, protocol: fixture.request_id }]);
   assert.doesNotMatch((await send("/api/gestao")).text, /Segunda linha/);
@@ -233,6 +234,24 @@ test("gestão recebe critérios combináveis só após autenticação", async (t
     assert.equal((await read(invalid)).status, 400, invalid);
   }
   assert.equal(calls.length, 2);
+});
+
+test("lista mostra contagem e mantém filtros ao trocar de página", async (t) => {
+  const send = await setup(t, { list: async ({ page, group }) => ({
+    records: page === 1 && group === "A & B" ? [fixture] : [],
+    hasNext: page === 1 && group === "A & B",
+    total: group === "A & B" ? 42 : 0,
+  }) });
+  const cookie = cookieOf(await login(send));
+  const read = (query) => send(`/gestao${query}`, { headers: { cookie } });
+  const first = await read("?group=A+%26+B&from=2026-11-01");
+  assert.match(first.text, /42 contribuições encontradas/);
+  assert.match(first.text, /name="group"[^>]*value="A &amp; B"/);
+  assert.match(first.text, /href="\/gestao\?from=2026-11-01&amp;group=A\+%26\+B&amp;page=2"/);
+  assert.match(first.text, /A exportação inclui todos os envios, mesmo com filtros ativos/);
+  assert.match((await read("?group=A+%26+B&page=999")).text, /Página 999[\s\S]*Nenhuma contribuição nesta página/);
+  assert.match((await read("?group=Z")).text, /Nenhum resultado para estes filtros/);
+  assert.match((await read("")).text, /Ainda não há contribuições recebidas/);
 });
 
 test("exportação usa a sessão da gestão e envia anexo privado", async (t) => {

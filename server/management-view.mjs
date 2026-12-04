@@ -1,3 +1,5 @@
+import { criteriaKeys, managementModes } from "./management-store.mjs";
+
 const escaped = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (input) => String(input).replace(/[&<>"']/g, (char) => escaped[char]);
 const date = new Intl.DateTimeFormat("pt-BR", {
@@ -35,16 +37,48 @@ function renderRecord(record) {
   return `<article><h2>Protocolo ${escapeHtml(record.request_id)}</h2><dl>${metadata}</dl><details><summary>Ver contribuição</summary>${texts}</details></article>`;
 }
 
-export function listPage({ records, page: current, protocol, hasNext }) {
-  const entries = records.length ? records.map(renderRecord).join("") : "<p>Nenhuma contribuição encontrada.</p>";
-  const prev = current > 1 ? `<a href="/gestao?page=${current - 1}">Anterior</a>` : "";
-  const next = hasNext ? `<a href="/gestao?page=${current + 1}">Próxima</a>` : "";
+const countFormat = new Intl.NumberFormat("pt-BR");
+
+function pageHref(filters, number) {
+  const query = new URLSearchParams();
+  for (const key of criteriaKeys) if (filters[key]) query.set(key, filters[key]);
+  query.set("page", String(number));
+  return escapeHtml(`/gestao?${query}`);
+}
+
+function filterForm(filters) {
+  const dateInput = (key, label) => `<label>${label}<input type="date" name="${key}" value="${escapeHtml(filters[key] ?? "")}"></label>`;
+  const textInput = (key, label) => `<label>${label}<input name="${key}" maxlength="200" value="${escapeHtml(filters[key] ?? "")}"></label>`;
+  const modes = managementModes.map((mode) => `<option${mode === filters.mode ? " selected" : ""}>${mode}</option>`).join("");
+  return `<form method="get" action="/gestao">
+    <fieldset><legend>Filtrar contribuições</legend>
+      <div class="management-filters">
+        ${dateInput("from", "De (Brasília)")}${dateInput("to", "Até (Brasília)")}
+        ${textInput("group", "Grupo de trabalho (contém)")}${textInput("objective", "Objetivo (contém)")}
+        <label>Modalidade<select name="mode"><option value="">Todas</option>${modes}</select></label>
+      </div>
+      <button type="submit">Aplicar filtros</button> <a href="/gestao">Limpar filtros</a>
+    </fieldset>
+  </form>`;
+}
+
+export function listPage({ records, page: current, protocol, hasNext, total = records.length, ...filters }) {
+  const filtered = Boolean(protocol || criteriaKeys.some((key) => filters[key]));
+  const empty = total > 0 ? "Nenhuma contribuição nesta página." : filtered
+    ? "Nenhum resultado para estes filtros." : "Ainda não há contribuições recebidas.";
+  const entries = records.length ? records.map(renderRecord).join("") : `<p>${empty}</p>`;
+  const prev = !protocol && current > 1 ? `<a href="${pageHref(filters, current - 1)}">Anterior</a>` : "";
+  const next = hasNext && !protocol ? `<a href="${pageHref(filters, current + 1)}">Próxima</a>` : "";
+  const count = `${countFormat.format(total)} ${total === 1 ? "contribuição encontrada" : "contribuições encontradas"}`;
   return page(`<form method="post" action="/gestao"><input type="hidden" name="action" value="logout"><button type="submit">Sair</button></form>
-<p>Aqui aparecem apenas as contribuições do Neon.</p>
+<p>Esta lista mostra os envios feitos pelo portal. O histórico da planilha anterior não está incluído.</p>
 <form method="get" action="/gestao">
   <input type="hidden" name="export" value="xlsx">
   <button type="submit">Exportar todas as contribuições (.xlsx)</button>
 </form>
-<form method="get" action="/gestao"><label>Protocolo <input name="protocol" maxlength="36" value="${escapeHtml(protocol ?? "")}" required></label> <button type="submit">Buscar</button> <a href="/gestao">Limpar</a></form>
+<p>A exportação inclui todos os envios, mesmo com filtros ativos.</p>
+${filterForm(filters)}
+<form method="get" action="/gestao"><label>Protocolo <input name="protocol" maxlength="36" value="${escapeHtml(protocol ?? "")}" required></label> <button type="submit">Buscar protocolo</button> <a href="/gestao">Limpar busca</a></form>
+<p>${count}${protocol ? "" : ` · Página ${current}`}</p>
 ${entries}${(prev || next) ? `<nav aria-label="Paginação">${prev} ${next}</nav>` : ""}`);
 }
