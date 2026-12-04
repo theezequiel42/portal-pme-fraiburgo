@@ -75,6 +75,11 @@ test(
       assert.deepEqual(rows, [
         { request_id: protocolFor(1), proposal: "texto" },
       ]);
+      const { createManagementStore } = await import("../server/management-store.mjs");
+      const exported = await createManagementStore(client.query.bind(client)).exportRows();
+      assert.equal(exported.length, 1);
+      assert.equal(exported[0].request_id, protocolFor(1));
+      assert.equal(exported[0].proposal, "texto");
       await assert.rejects(client.query(insert, [protocolFor(3)]), {
         code: "42501",
       });
@@ -108,6 +113,9 @@ test(
     const { createManagementStore } =
       await import("../server/management-store.mjs");
     const store = createManagementStore(pool.query.bind(pool));
+    const ids = Array.from({ length: 22 }, (_, i) => protocolFor(i + 1));
+    // Give the null date the highest UUID and the latest date the lowest UUID.
+    [ids[0], ids[21]] = [ids[21], ids[0]];
     await pool.query(
       `${insertContributions}
     SELECT ($1::uuid[])[i],
@@ -117,19 +125,19 @@ test(
              ELSE '2026-11-02T12:00:00Z'::timestamptz END,
       'Educação', 'Objetivo 1', 'Estratégia', '1.1', 'Questão', 'Ação' || chr(10) || 'Próxima linha', 'Razão'
     FROM generate_series(1, 22) AS fixture(i)`,
-      [Array.from({ length: 22 }, (_, i) => protocolFor(i + 1))],
+      [ids],
     );
 
     const first = await store.list({ page: 1 });
     assert.deepEqual(
       first.records.map((record) => record.request_id),
-      Array.from({ length: 20 }, (_, i) => protocolFor(22 - i)),
+      ids.slice(2).reverse(),
     );
     assert.equal(first.hasNext, true);
     const second = await store.list({ page: 2 });
     assert.deepEqual(
       second.records.map((record) => record.request_id),
-      [protocolFor(2), protocolFor(1)],
+      [ids[1], ids[0]],
     );
     assert.equal(second.records[1].received_at, null);
     assert.equal(second.hasNext, false);
@@ -138,11 +146,11 @@ test(
       hasNext: false,
     });
     assert.deepEqual(
-      await store.list({ protocol: protocolFor(22).toUpperCase(), page: 2 }),
+      await store.list({ protocol: ids[21].toUpperCase(), page: 2 }),
       {
         records: [
           {
-            request_id: protocolFor(22),
+            request_id: ids[21],
             received_at: new Date("2026-11-03T12:00:00Z"),
             group_label: "Educação",
             objective: "Objetivo 1",
@@ -160,6 +168,12 @@ test(
       records: [],
       hasNext: false,
     });
+    const exported = await store.exportRows();
+    assert.deepEqual(exported.map((row) => row.request_id),
+      ids.toReversed());
+    assert.equal(exported[0].received_at, "2026-11-03 09:00:00");
+    assert.equal(exported[0].proposal, "Ação\nPróxima linha");
+    assert.equal(exported.at(-1).received_at, null);
     await pool.query(`${insertContributions}
     SELECT ('b0000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid,
       NULL, 'g', 'o', 'Geral', '', '', 'texto', ''
@@ -167,6 +181,13 @@ test(
     const last = await store.list({ page: 1000 });
     assert.equal(last.records.length, 20);
     assert.equal(last.hasNext, false);
+    assert.equal(await store.exportRows(), null);
+    await pool.query("DELETE FROM pme.contributions");
+    assert.deepEqual(await store.exportRows(), []);
+    await pool.query(`${insertContributions}
+      SELECT $1, NULL, 'g', 'o', 'Geral', '', '', repeat('x', 8000001), ''`,
+      [protocolFor(1)]);
+    assert.equal(await store.exportRows(), null);
   },
 );
 
