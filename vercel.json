@@ -3,6 +3,7 @@
   "outputDirectory": "dist",
   "installCommand": "npm ci",
   "framework": null,
+  "rewrites": [{ "source": "/gestao", "destination": "/api/gestao" }],
   "headers": [
     {
       "source": "/(.*)",

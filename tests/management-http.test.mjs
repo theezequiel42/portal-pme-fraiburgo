@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { scryptSync } from "node:crypto";
+import { createServer, request } from "node:http";
+import { once } from "node:events";
+import test from "node:test";
+import { createManagementHandler } from "../server/management.mjs";
+
+const host = "portal-pme.vercel.app";
+const origin = `https://${host}`;
+const password = "palavras sintéticas para o teste";
+const salt = Buffer.alloc(16, 3);
+const verifier = `scrypt-v1:${salt.toString("hex")}:${scryptSync(password, salt, 32, { N: 131072, r: 8, p: 1, maxmem: 192 * 1024 ** 2 }).toString("hex")}`;
+const env = {
+  VERCEL_ENV: "production",
+  PME_ADMIN_PASSWORD_HASH: verifier,
+  PME_ADMIN_SESSION_KEY: "ab".repeat(32),
+  PME_ADMIN_DATABASE_URL: "postgresql://pme_reader:fixture@ep-fixture-pooler.example.neon.tech/pme?sslmode=verify-full",
+};
+const fixture = {
+  request_id: "12345678-abcd-4321-9876-123456789abc",
+  received_at: null,
+  group_label: "Educação",
+  objective: "Objetivo 1",
+  mode: "Geral",
+  strategy: "",
+  problem: 'Texto "literal"',
+  proposal: "<script>alert(1)</script>\nSegunda linha",
+  justification: "A & B",
+};
+
+async function setup(t, options = {}) {
+  const handler = createManagementHandler({ env, list: () => { throw Error("unexpected query"); }, ...options });
+  const server = createServer((req, res) => {
+    Object.defineProperty(req, "body", { get() { assert.fail("Must not read the adapter's lazy parser"); } });
+    return handler(req, res);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return (path, { method = "GET", headers = {}, body } = {}) => new Promise((resolve, reject) => {
+    const req = request({ hostname: "127.0.0.1", port: server.address().port, path, method, headers: { host, ...headers } }, (res) => {
+      res.setEncoding("utf8");
+      let text = "";
+      res.on("data", (chunk) => { text += chunk; });
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text }));
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+    if (Array.isArray(body)) for (const chunk of body) req.write(chunk);
+    req.end(Array.isArray(body) ? undefined : body);
+  });
+}
+const post = (send, body, headers = {}, path = "/gestao") => send(path, {
+  method: "POST", body, headers: { origin, "content-type": "application/x-www-form-urlencoded; charset=UTF-8", ...headers },
+});
+const login = (send, username = "admin", secret = password) =>
+  post(send, new URLSearchParams({ action: "login", username, password: secret }).toString());
+const cookieOf = ({ headers }) => headers["set-cookie"][0].split(";")[0];
+
+test("GET anônimo não consulta o banco", async (t) => {
+  const send = await setup(t);
+  for (const path of ["/gestao", "/api/gestao", "/gestao?page=bad"]) {
+    const res = await send(path);
+    assert.equal(res.status, 200);
+    assert.match(res.text, /name="password"/);
+    assert.equal(res.headers["set-cookie"], undefined);
+    assert.match(res.headers["cache-control"], /no-store/);
+    assert.equal(res.headers["x-robots-tag"], "noindex, nofollow");
+    assert.equal(res.headers.vary, "Cookie");
+    assert.doesNotMatch(res.text, /Segunda linha/);
+  }
+});
+
+test("preview, configuração inválida e host alternativo ficam fechados", async (t) => {
+  const send = await setup(t);
+  assert.equal((await send("/api/gestao", { headers: { host: "preview.example", "x-forwarded-host": host } })).status, 404);
+  for (const patch of [
+    { VERCEL_ENV: "preview" }, { PME_ADMIN_SESSION_KEY: "invalid" }, { PME_ADMIN_PASSWORD_HASH: "invalid" },
+    { PME_ADMIN_DATABASE_URL: env.PME_ADMIN_DATABASE_URL.replace("pme_reader", "pme_writer") },
+    { PME_ADMIN_DATABASE_URL: `${env.PME_ADMIN_DATABASE_URL}&channel_binding=require` },
+  ]) {
+    const closed = await setup(t, { env: { ...env, ...patch } });
+    assert.equal((await closed("/gestao")).status, 404);
+  }
+  const method = await send("/gestao", { method: "PUT" });
+  assert.equal(method.status, 405);
+  assert.equal(method.headers.allow, "GET, POST");
+});
+
+test("POST de origem diferente é recusado", async (t) => {
+  const send = await setup(t);
+  for (const source of ["https://outro.example", "null", ""]) {
+    assert.equal((await post(send, "action=logout", { origin: source }, "/api/gestao")).status, 403);
+  }
+  assert.equal((await send("/gestao", { method: "POST" })).status, 403);
+});
+
+test("login válido emite cookie e logout expira", async (t) => {
+  const send = await setup(t);
+  const authenticated = await login(send);
+  assert.equal(authenticated.status, 303);
+  assert.equal(authenticated.headers.location, "/gestao");
+  assert.match(authenticated.headers["set-cookie"][0], /^__Host-pme_admin=.+; Path=\/; Max-Age=1800; Secure; HttpOnly; SameSite=Strict$/);
+  const out = await post(send, "action=logout", { cookie: cookieOf(authenticated) });
+  assert.equal(out.status, 303);
+  assert.equal(out.headers.location, "/gestao");
+  assert.match(out.headers["set-cookie"][0], /^__Host-pme_admin=; Path=\/; Max-Age=0; Secure; HttpOnly; SameSite=Strict$/);
+});
+
+test("login inválido não distingue usuário de senha", async (t) => {
+  const send = await setup(t);
+  const wrongUser = await login(send, "visitante");
+  const wrongPassword = await login(send, "admin", "outra frase sintética");
+  assert.equal(wrongUser.status, 401);
+  assert.equal(wrongPassword.status, 401);
+  assert.equal(wrongUser.text, wrongPassword.text);
+  assert.match(wrongUser.text, /Usuário ou senha inválidos/);
+  assert.equal(wrongUser.headers["set-cookie"], undefined);
+});
+
+test("limite de corpo e formato", async (t) => {
+  const send = await setup(t);
+  for (const body of ["action=login&action=logout", "action=logout&extra=1", "action=inexistente", "action=login&username=admin", "action=logout%XX", "action=%C0%80"]) {
+    assert.equal((await post(send, body)).status, 400);
+  }
+  assert.equal((await post(send, "action=logout", { "content-type": "application/json" })).status, 400);
+  assert.equal((await post(send, "x".repeat(4097))).status, 413);
+  assert.equal((await post(send, ["x".repeat(3000), "x".repeat(1097)])).status, 413);
+});
+
+test("sessão válida lista registros escapados", async (t) => {
+  const filters = [];
+  const send = await setup(t, { list: async (filter) => {
+    filters.push(filter);
+    return { records: filter.page === 3 ? [] : [fixture], hasNext: filter.page < 2 && !filter.protocol };
+  } });
+  const cookie = cookieOf(await login(send));
+  const read = (query) => send(`/gestao${query}`, { headers: { cookie } });
+  const first = await read("");
+  assert.equal(first.status, 200);
+  assert.match(first.text, /&lt;script&gt;alert\(1\)&lt;\/script&gt;\nSegunda linha/);
+  assert.match(first.text, /A &amp; B/);
+  assert.match(first.text, /Texto &quot;literal&quot;/);
+  assert.match(first.text, /Não registrada/);
+  assert.match(first.text, /Educação/);
+  assert.match(first.text, /href="\/gestao\?page=2">Próxima/);
+  assert.doesNotMatch(first.text, /<script|>Anterior/);
+  const last = await read("?page=2");
+  assert.match(last.text, /href="\/gestao\?page=1">Anterior/);
+  assert.doesNotMatch(last.text, />Próxima/);
+  assert.match((await read("?page=3")).text, /Nenhuma contribuição encontrada/);
+  assert.equal((await read(`?protocol=${fixture.request_id}`)).status, 200);
+  assert.deepEqual(filters, [{ page: 1, protocol: null }, { page: 2, protocol: null }, { page: 3, protocol: null }, { page: 1, protocol: fixture.request_id }]);
+  assert.doesNotMatch((await send("/api/gestao")).text, /Segunda linha/);
+});
+
+test("sessão expirada e filtro inválido nunca consultam", async (t) => {
+  let now = 1_790_000_000_000;
+  const send = await setup(t, { clock: () => now });
+  const cookie = cookieOf(await login(send));
+  for (const query of ["page=0", "page=1001", "page=1&page=2", "protocol=invalido", "protocol=", "extra=x", `page=1&protocol=${fixture.request_id}`]) {
+    assert.equal((await send(`/gestao?${query}`, { headers: { cookie } })).status, 400);
+  }
+  now += 30 * 60 * 1000;
+  const expired = await send("/gestao", { headers: { cookie } });
+  assert.equal(expired.status, 200);
+  assert.match(expired.text, /name="password"/);
+});
+
+test("falha do Neon não vaza detalhes", async (t) => {
+  const send = await setup(t, { list: async () => { throw Error("texto privado fixture"); } });
+  const cookie = cookieOf(await login(send));
+  const res = await send("/gestao", { headers: { cookie } });
+  assert.equal(res.status, 503);
+  assert.match(res.text, /Não foi possível consultar as contribuições/);
+  assert.doesNotMatch(res.text, /texto privado fixture/);
+});

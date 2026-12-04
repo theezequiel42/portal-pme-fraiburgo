@@ -48,6 +48,25 @@ header .brand img {
 main {
   max-width: 1200px;
 }
+.management {
+  max-width: 800px;
+  overflow-wrap: anywhere;
+}
+.management article {
+  margin: 1.25rem 0;
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+}
+.management dt {
+  font-weight: 700;
+}
+.management dd {
+  margin: 0 0 0.5rem;
+}
+.management-text {
+  white-space: pre-wrap;
+}
 h1 {
   font-size: 2rem;
   line-height: 1.2;

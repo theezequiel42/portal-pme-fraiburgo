@@ -6,6 +6,8 @@ Formulário React próprio, backend Node em Vercel Functions e PostgreSQL em pro
 
 Problema opcional, proposta obrigatória e justificativa opcional são campos do portal. O backend valida contexto contra grupos/catálogo e campos antes de gravar. O contrato e as instruções operacionais ficam em [neon-backend.md](neon-backend.md). Não prometer autenticação, anonimato ou persistência de rascunhos sem implementação e verificação correspondentes.
 
+O formulário público não exige login. A área `/gestao` é separada, exclusiva da conta administrativa, e consulta apenas contribuições do Neon em modo somente leitura. A planilha histórica não é integrada à gestão. A área exige a [configuração operacional de gestão](management.md) antes de ser disponibilizada.
+
 ## Armazenamento — uma linha por contribuição
 
 O banco guarda um registro por protocolo e registra a data/hora como instante. As exportações institucionais são privadas e apresentam o horário de Brasília. Propostas, acentos e quebras de linha devem ser preservados literalmente.

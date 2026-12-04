@@ -22,6 +22,8 @@ As estratégias se vinculam ao objetivo, sem associação inferida com a meta im
 
 ## Arquitetura atual aprovada
 
+O formulário continua público. A área `/gestao` tem login próprio e é somente leitura; veja [configuração e operação da gestão](docs/management.md).
+
 Formulário React próprio, backend Node em Vercel Functions e armazenamento PostgreSQL em projeto Neon dedicado. Veja [contrato e procedimento de virada](docs/neon-backend.md). O código não depende do Google para coletar, mas a implantação anterior continua inalterada até a virada. Problema e justificativa são opcionais; proposta é obrigatória. Credenciais ficam exclusivamente no servidor.
 
 ReactDOMServer gera o catálogo integral e um estado inicial fechado; hydrateRoot usa a mesma árvore inicial. `App` não recebe configuração de coleta. Após hidratar, o cliente consulta `GET /api/collection`; apenas o status habilitado em tempo de execução permite preparar o formulário. `POST /api/contributions` valida contexto e campos e grava no PostgreSQL. A confirmação depende de releitura pelo backend. Falha de status impede iniciar a coleta; falha de envio não deve apagar o texto.

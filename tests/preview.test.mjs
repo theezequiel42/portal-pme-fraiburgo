@@ -8,6 +8,8 @@ test("política do preview: apenas arquivos dist permitidos, caminhos privados 4
     ["/style.css", 200],
     ["/brand/sme-fraiburgo.png", 200],
     ["/brand/fraiburgo.png", 404],
+    ["/gestao", 404],
+    ["/api/gestao", 404],
     ["/institutional/", 404],
     ["/.git/config", 404],
     ["/sources/", 404],
