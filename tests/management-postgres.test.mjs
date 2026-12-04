@@ -80,6 +80,7 @@ test(
       assert.equal(exported.length, 1);
       assert.equal(exported[0].request_id, protocolFor(1));
       assert.equal(exported[0].proposal, "texto");
+      assert.equal((await createManagementStore(client.query.bind(client)).list({ mode: "Geral" })).total, 1);
       await assert.rejects(client.query(insert, [protocolFor(3)]), {
         code: "42501",
       });
@@ -144,6 +145,7 @@ test(
     assert.deepEqual(await store.list({ page: 3 }), {
       records: [],
       hasNext: false,
+      total: 22,
     });
     assert.deepEqual(
       await store.list({ protocol: ids[21].toUpperCase(), page: 2 }),
@@ -162,11 +164,13 @@ test(
           },
         ],
         hasNext: false,
+        total: 1,
       },
     );
     assert.deepEqual(await store.list({ protocol: protocolFor(23), page: 1 }), {
       records: [],
       hasNext: false,
+      total: 0,
     });
     const exported = await store.exportRows();
     assert.deepEqual(exported.map((row) => row.request_id),
@@ -191,6 +195,34 @@ test(
   },
 );
 
+test("lista combina filtros de Brasília com contagem além da página", { skip: !connectionString }, async (t) => {
+  const pool = await managementFixture(t);
+  const { createManagementStore } = await import("../server/management-store.mjs");
+  const store = createManagementStore(pool.query.bind(pool));
+  const ids = Array.from({ length: 26 }, (_, i) => protocolFor(i + 1));
+  await pool.query(`${insertContributions}
+    SELECT ($1::uuid[])[i],
+      CASE i WHEN 22 THEN '2026-11-01T02:59:59Z'::timestamptz
+             WHEN 23 THEN '2026-11-02T03:00:00Z'::timestamptz
+             WHEN 24 THEN NULL
+             ELSE '2026-11-01T03:00:00Z'::timestamptz END,
+      CASE WHEN i = 25 THEN 'Educação X ABC' ELSE 'Educação % ABC' END,
+      CASE WHEN i = 26 THEN 'Objetivo X' ELSE 'Objetivo _' END,
+      'Estratégia', '1.1', '', 'Proposta', ''
+    FROM generate_series(1, 26) AS fixture(i)`, [ids]);
+  const filter = { from: "2026-11-01", to: "2026-11-01", group: "EDUCAÇÃO %",
+    objective: "objetivo _", mode: "Estratégia" };
+  const first = await store.list(filter);
+  assert.equal(first.total, 21);
+  assert.equal(first.hasNext, true);
+  assert.deepEqual(first.records.map(({ request_id }) => request_id), ids.slice(1, 21).reverse());
+  assert.deepEqual((await store.list({ ...filter, page: 2 })).records.map((r) => r.request_id), [ids[0]]);
+  assert.deepEqual(await store.list({ ...filter, page: 3 }), { records: [], hasNext: false, total: 21 });
+  assert.equal((await store.list({ ...filter, mode: "Geral" })).total, 0);
+  assert.equal((await store.list({ to: "2026-11-01" })).total, 24);
+  assert.equal((await store.list({ from: "2026-11-01" })).total, 24);
+});
+
 test("filtros inválidos não consultam o banco", async () => {
   const { createManagementStore } =
     await import("../server/management-store.mjs");
@@ -204,5 +236,8 @@ test("filtros inválidos não consultam o banco", async () => {
     await assert.rejects(store.list({ page: 1, protocol }), {
       statusCode: 400,
     });
+  }
+  for (const filter of [{ from: "2026-04-31" }, { group: 123 }, { mode: "inválida" }]) {
+    await assert.rejects(store.list(filter), { statusCode: 400 });
   }
 });
