@@ -16,6 +16,7 @@
     "preview:institutional": "node scripts/preview.mjs --institutional"
   },
   "dependencies": {
+    "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
