@@ -210,6 +210,31 @@ test("falha do Neon não vaza detalhes", async (t) => {
   assert.doesNotMatch(res.text, /texto privado fixture/);
 });
 
+test("gestão recebe critérios combináveis só após autenticação", async (t) => {
+  const calls = [];
+  const send = await setup(t, { list: async (filters) => {
+    calls.push(filters);
+    return { records: [], hasNext: false, total: 0 };
+  } });
+  const query = "from=2026-11-01&to=2026-11-30&group=Educa%C3%A7%C3%A3o&objective=Objetivo+1&mode=Estrat%C3%A9gia&page=2";
+  assert.match((await send(`/gestao?${query}`)).text, /name="password"/);
+  assert.deepEqual(calls, []);
+  const cookie = cookieOf(await login(send));
+  const read = (query) => send(`/gestao?${query}`, { headers: { cookie } });
+  assert.equal((await read(query)).status, 200);
+  assert.deepEqual(calls, [{ page: 2, protocol: null, from: "2026-11-01",
+    to: "2026-11-30", group: "Educação", objective: "Objetivo 1", mode: "Estratégia" }]);
+  assert.equal((await read("group=&objective=&from=&to=&mode=")).status, 200);
+  assert.deepEqual(calls.at(-1), { page: 1, protocol: null });
+  for (const invalid of ["from=2026-02-29", "to=0000-01-01", "to=2026-11-1",
+    "from=2026-12-02&to=2026-12-01", "group=A&group=B", "mode=X", "group=%00",
+    `group=${"a".repeat(201)}`, `protocol=${fixture.request_id}&group=A`,
+    "export=xlsx&group=A"]) {
+    assert.equal((await read(invalid)).status, 400, invalid);
+  }
+  assert.equal(calls.length, 2);
+});
+
 test("exportação usa a sessão da gestão e envia anexo privado", async (t) => {
   let now = 1_790_000_000_000;
   let reads = 0;

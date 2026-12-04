@@ -3,7 +3,7 @@ import {
   issueSession, MAX_PASSWORD_BYTES, parseVerifier, readSessionCookie,
   SESSION_COOKIE_NAME, SESSION_MAX_AGE, verifyPassword, verifySession,
 } from "./management-auth.mjs";
-import { createManagementStore, validManagementFilter } from "./management-store.mjs";
+import { createManagementStore, parseManagementFilters } from "./management-store.mjs";
 import { createLoginLimiter, loginKey } from "./management-limiter.mjs";
 import { listPage, loginPage, messagePage } from "./management-view.mjs";
 import { contributionsWorkbook, xlsxContentType } from "./management-xlsx.mjs";
@@ -84,17 +84,6 @@ async function readForm(req) {
   return { action, username, password };
 }
 
-function filters(params) {
-  if (params.size > 1) return null;
-  if (!params.size) return { page: 1, protocol: null };
-  if (params.has("page")) {
-    const raw = params.get("page");
-    const filter = { page: Number(raw), protocol: null };
-    return /^[1-9][0-9]{0,3}$/.test(raw) && String(filter.page) === raw && validManagementFilter(filter) ? filter : null;
-  }
-  const filter = { page: 1, protocol: params.get("protocol") };
-  return filter.protocol !== null && validManagementFilter(filter) ? filter : null;
-}
 
 function response(res, status, body, headers) {
   res.writeHead(status, {
@@ -190,7 +179,7 @@ export function createManagementHandler({ env = process.env, list, exportRows, l
         }
         return download(res);
       }
-      const filter = filters(params);
+      const filter = parseManagementFilters(params);
       if (!filter) return response(res, 400, messagePage("Filtro inválido."));
       const result = await (list ? list(filter) : reader().list(filter));
       return response(res, 200, listPage({ ...filter, ...result }));
