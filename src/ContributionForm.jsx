@@ -77,7 +77,7 @@ export function ContributionForm({ context, onStatusChange }) {
       </p>
       <details className="privacy">
         <summary>Como seu envio é tratado</summary>
-        <p>A contribuição é armazenada em planilha institucional do Google Sheets. O envio só é confirmado após a gravação ser conferida. Não constitui resposta no Google Forms nem comprova identidade.</p>
+        <p>A contribuição é armazenada em uma base institucional. O envio só é confirmado após a gravação ser conferida. O protocolo não comprova identidade.</p>
       </details>
       <fieldset disabled={state !== "editing"}>
         {[
@@ -126,7 +126,7 @@ export function ContributionForm({ context, onStatusChange }) {
       )}
       {state === "recorded" ? (
         <p role="status" tabIndex={-1} ref={message}>
-          Contribuição gravada e conferida na planilha. Protocolo: {receipt}
+          Contribuição gravada e conferida. Protocolo: {receipt}
         </p>
       ) : (
         <button

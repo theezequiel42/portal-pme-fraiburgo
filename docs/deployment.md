@@ -1,5 +1,7 @@
 # Implantação — React estático + Node Functions + Sheets
 
+Este documento registra a implantação anterior. Para provisionar Neon e realizar a virada autorizada, siga [neon-backend.md](neon-backend.md); não cadastre novos segredos Google no backend Neon.
+
 Este documento descreve configuração operacional; não constitui autorização permanente para novas operações externas. A implementação inicial usou apenas fixtures. Em operação posterior explicitamente autorizada, o usuário aprovou reutilizar OAuth Google, criar a planilha, publicar no projeto Vercel vinculado e abrir a coleta. Um teste técnico foi gravado e relido. Ver evidências em `validation.md` e referências reais privadas em `institutional/collection.json`.
 
 ## Build e saída pública

@@ -353,7 +353,7 @@ export function App() {
         Município de Fraiburgo · Secretaria Municipal de Educação
         <br />
         {enabled
-          ? "Contribuições registradas em planilha institucional do Google Sheets."
+          ? "Contribuições registradas em base institucional."
           : "Consulta demonstrativa. Nenhuma contribuição é coletada nesta versão."}
       </footer>
     </>

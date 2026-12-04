@@ -22,9 +22,9 @@ As estratégias se vinculam ao objetivo, sem associação inferida com a meta im
 
 ## Arquitetura atual aprovada
 
-A evolução antes registrada como ideia foi explicitamente aprovada: formulário próprio React, backend Node em Vercel Functions e armazenamento pela API oficial do Google Sheets. Não há iframe nem envio ao Google Forms no fluxo atual. Problema e justificativa são opcionais; proposta é obrigatória. Credenciais ficam exclusivamente no servidor.
+Formulário React próprio, backend Node em Vercel Functions e armazenamento PostgreSQL em projeto Neon dedicado. Veja [contrato e procedimento de virada](docs/neon-backend.md). O código não depende do Google para coletar, mas a implantação anterior continua inalterada até a virada. Problema e justificativa são opcionais; proposta é obrigatória. Credenciais ficam exclusivamente no servidor.
 
-ReactDOMServer gera o catálogo integral e um estado inicial fechado; hydrateRoot usa a mesma árvore inicial. `App` não recebe configuração de coleta. Após hidratar, o cliente consulta `GET /api/collection`; apenas o status habilitado em tempo de execução permite preparar o formulário. `POST /api/contributions` passa pelo backend, que valida contexto e campos e grava no Sheets. A confirmação depende da resposta da API após gravação, não de carregamento de página. Falha de status mantém a coleta fechada; falha de envio não deve apagar o texto.
+ReactDOMServer gera o catálogo integral e um estado inicial fechado; hydrateRoot usa a mesma árvore inicial. `App` não recebe configuração de coleta. Após hidratar, o cliente consulta `GET /api/collection`; apenas o status habilitado em tempo de execução permite preparar o formulário. `POST /api/contributions` valida contexto e campos e grava no PostgreSQL. A confirmação depende de releitura pelo backend. Falha de status impede iniciar a coleta; falha de envio não deve apagar o texto.
 
 Os seletores controlam tanto a leitura quanto o assunto da contribuição. Depois de preparar o formulário, trocar grupo/objetivo/modalidade/estratégia atualiza diretamente um formulário vazio; com texto preenchido, a troca exige confirmação antes de descartar o rascunho. Cancelar ou Escape preserva seletores, assunto e texto. Não há botão separado para alterar o assunto. Durante o envio, a troca não é aplicada; após falha incerta, permanece o aviso para tentar confirmar o pedido original antes de descartá-lo. Não há persistência local, analytics nem credenciais no frontend. Estratégias pertencem ao objetivo, não a uma meta inferida.
 
@@ -40,7 +40,7 @@ npm run verify:catalog
 npm run preview
 ```
 
-Executar como `fraiburgo`. Neste ambiente, usar `PATH=/home/fraiburgo/.local/bin:$PATH` e `TMPDIR=/home/fraiburgo/.cache/pme-tmp`, gravável pela conta. O runner Node usa `--experimental-test-isolation=none` por restrição anterior do ambiente; isso não amplia permissões.
+Executar como `fraiburgo` ou `Ezequiel`, sem privilégios elevados, com Node 22 compatível e diretório temporário gravável. O runner Node usa `--experimental-test-isolation=none` por restrição anterior do ambiente; isso não amplia permissões.
 
 O build verifica as 464 linhas e gera somente HTML, JS, CSS e logo em `dist/`. Produção, Preview e Development usam o mesmo build fechado: não leem `institutional/forms.json` nem `PME_FORMS_CONFIG`, não geram configuração temporária e não embutem variáveis de credenciais. A coleta de produção depende da API e de configuração operacional do servidor, não de um bundle especial.
 
@@ -48,7 +48,7 @@ O build verifica as 464 linhas e gera somente HTML, JS, CSS e logo em `dist/`. P
 
 Compatibilidade local: `npm run build:institutional` gera os mesmos ativos estáticos fechados em `institutional/build/`, sem ler configuração privada; `npm run preview:institutional` serve somente essa raiz, com a mesma allowlist, CSP e porta. Não ativa coleta, não lê `forms.json` e não usa `dist` como fallback.
 
-## Operação e limites
+## Histórico operacional — backend Google Sheets
 
 Ver [implantação](docs/deployment.md) e [contrato do backend](docs/sheets-backend.md). As variáveis comuns de servidor são `COLLECTION_ENABLED`, `VERCEL_ENV`, `COLLECTION_ORIGIN` e `GOOGLE_SHEETS_ID`. A autenticação aceita conta de serviço ou, com `GOOGLE_AUTH_MODE=oauth`, a autorização Google existente, usando `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` e `GOOGLE_OAUTH_REFRESH_TOKEN` exclusivamente no servidor. Não criar nova conta de serviço quando o usuário autorizar reutilizar OAuth. Testes locais usam dados sintéticos; não equivalem a recebimento institucional. Resultados operacionais posteriores são registrados separadamente em `docs/validation.md`.
 
@@ -58,7 +58,7 @@ Foi ativada regra WAF de 10 tentativas POST por minuto por IP para `/api/contrib
 
 `npm run test:browser` cobre a interface com API interceptada; instalações novas podem precisar de `npx playwright install chromium`. Relatar separadamente esses testes locais e a gravação real verificada.
 
-## Pendência — autenticação independente e monitoramento do Sheets
+## Histórico — pendências registradas para o backend Google Sheets
 
 Evolução futura, ainda não implementada: reduzir a dependência da autorização OAuth compartilhada com o Hermes e detectar indisponibilidade real antes de novos envios. Houve falha de renovação com `invalid_grant`, compatível com autorização expirada ou revogada, sem confirmação do motivo específico. A autorização foi renovada, o Secret de Production atualizado e a mesma versão republicada; o usuário confirmou a resolução do problema de envio.
 

@@ -34,4 +34,6 @@ test("formulário próprio: proposta obrigatória, opcionais e nenhum iframe", a
   assert.ok(html.indexOf('id="proposal"') < html.indexOf('id="problem"'));
   assert.match(html, /aria-describedby="proposal-help proposal-limit"/);
   assert.match(html, /Como seu envio é tratado/);
+  assert.match(html, /base institucional/);
+  assert.doesNotMatch(html, /Google (Sheets|Forms)/);
 });

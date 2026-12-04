@@ -1,5 +1,7 @@
 # Backend de contribuições — Google Sheets
 
+Histórico da arquitetura anterior. Para a implementação atual em PostgreSQL, veja [neon-backend.md](neon-backend.md). Produção só muda após a virada autorizada.
+
 A evolução autorizada usa React → Vercel Functions Node → API oficial do Sheets. Não gera resposta no Google Forms. Nenhum recurso Google, segredo, publicação ou coleta real foi configurado por esta implementação. O preview estático continua sem backend; não servir a raiz do repositório para obter estas rotas.
 
 ## Configuração exclusivamente no servidor

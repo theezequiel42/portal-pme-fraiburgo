@@ -2,15 +2,15 @@
 
 ## Produto e limites atuais
 
-Evolução explicitamente aprovada: formulário React próprio, backend Node em Vercel Functions, API oficial do Google Sheets para armazenamento. Substitui o Forms incorporado no fluxo do portal. Não usar endpoints não documentados. Não criar respostas no Google Forms nem migrar dados históricos automaticamente. Credenciais exclusivamente no servidor; catálogo legal imutável.
+Formulário React próprio, backend Node em Vercel Functions e PostgreSQL em projeto Neon dedicado. O fluxo de coleta não acessa o Google. A virada e a migração do histórico exigem autorização operacional. Credenciais exclusivamente no servidor; catálogo legal imutável.
 
-Problema opcional, proposta obrigatória e justificativa opcional são campos do portal. O backend valida contexto contra grupos/catálogo e campos antes de gravar. O contrato detalhado, limites e tratamento de erros ficam em [sheets-backend.md](sheets-backend.md). Não prometer autenticação, anonimato, deduplicação global ou persistência de rascunhos sem implementação e verificação correspondentes.
+Problema opcional, proposta obrigatória e justificativa opcional são campos do portal. O backend valida contexto contra grupos/catálogo e campos antes de gravar. O contrato e as instruções operacionais ficam em [neon-backend.md](neon-backend.md). Não prometer autenticação, anonimato ou persistência de rascunhos sem implementação e verificação correspondentes.
 
-## Planilha legível — uma linha por contribuição
+## Armazenamento — uma linha por contribuição
 
-Usar uma única aba principal `Contribuições`; novos envios não criam abas. Colunas, nesta ordem: `Recebido em (Brasília)`, `Grupo de trabalho`, `Objetivo`, `Modalidade`, `Estratégia`, `Problema`, `Proposta`, `Justificativa`, `Protocolo`. Cabeçalho destacado/congelado com filtro, larguras legíveis, texto com quebra automática e linhas alternadas. Data/hora gerada no servidor no fuso America/Sao_Paulo. Protocolo técnico no fim, sem dominar a leitura humana.
+O banco guarda um registro por protocolo e registra a data/hora como instante. As exportações institucionais são privadas e apresentam o horário de Brasília. Propostas, acentos e quebras de linha devem ser preservados literalmente.
 
-Migrar registros existentes preservando todos os campos e protocolos, sem inventar datas ausentes; indicar `Não registrada (formato anterior)`. Conservar abas antigas ocultas como arquivo de segurança, não as apagar. Para novos envios, a criação de metadado de unicidade e a inclusão da linha pertencem à mesma operação atômica Sheets; nunca confirmar sem releitura exata nem repetir append cego após timeout. Não alterar cabeçalhos/protocolos manualmente durante coleta; filtros não alteram dados e o protocolo identifica registros mesmo após ordenação.
+Na virada, preservar todos os campos, protocolos e bloqueios de protocolos históricos, sem inventar datas ausentes. Manter a fonte antiga intacta. Nunca confirmar envio sem releitura exata nem repetir o INSERT depois de uma falha incerta dentro da mesma requisição.
 
 ## Fluxo
 
@@ -52,7 +52,7 @@ Tokens: magenta principal #A8518A, variante escura #87396D para hover/links/foco
 
 ReactDOMServer e hydrateRoot com árvore inicial consistente e fechada. Sem JS ou com falha do módulo, catálogo integral em details acessível, separado do fluxo interativo e sem edição. Não reconstruir textos legais manualmente nem ocultar fallback por marcador dependente do módulo.
 
-Sem credenciais frontend, analytics ou persistência em localStorage/sessionStorage/IndexedDB/cookies de app. Rascunho somente em memória. Cliente acessa somente a API de mesma origem; acesso Google ocorre no servidor. Não expor chave privada, identificadores operacionais ou respostas brutas do provedor em HTML, bundle ou erros públicos.
+Sem credenciais frontend, analytics ou persistência em localStorage/sessionStorage/IndexedDB/cookies de app. Rascunho somente em memória. Cliente acessa somente a API de mesma origem; apenas as Functions acessam o banco. Não expor credenciais, identificadores operacionais ou respostas brutas do provedor em HTML, bundle ou erros públicos.
 
 Todos os ambientes Vercel usam o mesmo build estático em `dist/`. Nunca ler `institutional/forms.json` ou `PME_FORMS_CONFIG`, nem gerar cliente com configuração embutida. `--institutional` muda apenas a saída para `institutional/build/`, sem ativar coleta. O preview serve somente allowlist pública em loopback `127.0.0.1:4173`, nunca a raiz; caminhos privados, sources e credenciais retornam 404. Não há Functions no preview estático.
 
@@ -61,10 +61,10 @@ Todos os ambientes Vercel usam o mesmo build estático em `dist/`. Nunca ler `in
 - Conferir todos os 464 rótulos/textos/posições e hash da fonte; HTML contém catálogo integral.
 - Grupos e vínculos exatos, 3 A/3 B completos; seleção inválida nunca habilita contribuição.
 - Estado fechado SSR; status runtime aberto/fechado/falho; formulário, confirmação de troca, preservação de texto e erros testados com API sintética interceptada.
-- Backend valida abertura operacional, origem, contexto e campos e só confirma após gravação; detalhes e limites em sheets-backend.md. Credenciais ausentes ou coleta fechada não devem produzir gravações.
+- Backend valida abertura operacional, origem, contexto e campos e só confirma após releitura; veja [neon-backend.md](neon-backend.md). Credenciais ausentes ou coleta fechada não devem produzir gravações.
 - Testes de build: Production ignora segredo/config legado; arquivo privado sintético ilegível não impede build nem é alterado; allowlist exata; falha do build propagada sem criar config temporária.
 - Desktop/mobile 320/375px, teclado/foco, sem JS e falha de módulo, sem overflow nem cabeçalho sobre foco.
-- Relatar separadamente testes locais e integração real. Não há Sheets end-to-end real validado nesta migração; abertura exige configuração e verificação operacional autorizadas. Nenhum deploy ou acesso Google faz parte desta implementação.
+- Relatar separadamente os testes locais e a integração real com Neon. A abertura exige provisionamento, migração e verificação operacional autorizados.
 
 ## Histórico separado
 

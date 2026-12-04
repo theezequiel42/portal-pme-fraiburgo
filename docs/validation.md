@@ -1,5 +1,11 @@
 # Validação executada
 
+## PostgreSQL/Neon — implementação local
+
+Testes sequenciais em Node 22.23.1 com PostgreSQL descartável em loopback: TLS verificado, rejeição de certificado não confiável, gravação concorrente com o mesmo UUID, releitura após resposta incerta, ausência de recibo sem confirmação, permissões da role, importação atômica e conferência integral do histórico. Build e 464 entradas do catálogo verificados. A suíte de mudança de assunto no navegador passou; a suíte geral de navegador falhou no limite de posição vertical do seletor abaixo de 480 px, também reproduzido em `789722e` sem as mudanças Neon.
+
+Nenhum recurso externo foi criado e não houve leitura da planilha real, migração de registros nem deploy. Consulte [neon-backend.md](neon-backend.md) para os portões de produção.
+
 ## Limpeza autorizada para início oficial
 
 O usuário solicitou remover os testes feitos pelo Hermes e por ele. Inspeção encontrou quatro registros de teste: os protocolos técnicos conhecidos, o teste anterior do usuário já migrado e uma nova proposta literalmente `teste`. Não houve exclusão por busca genérica de palavra em contribuições reais. Uma regra WAF temporária bloqueou POST durante a limpeza; foram excluídas quatro linhas inteiras da tabela, de baixo para cima, e duas abas antigas de teste. Backup privado pré-operação e recibo ficam em `institutional/`, ignorados pelo Git e fora do build; não foram alterados OAuth nem código do backend.

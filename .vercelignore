@@ -1,5 +1,6 @@
 institutional/
 .git/
+.hermes/
 .env*
 credentials/
 node_modules/
