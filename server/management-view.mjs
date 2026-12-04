@@ -41,6 +41,10 @@ export function listPage({ records, page: current, protocol, hasNext }) {
   const next = hasNext ? `<a href="/gestao?page=${current + 1}">Próxima</a>` : "";
   return page(`<form method="post" action="/gestao"><input type="hidden" name="action" value="logout"><button type="submit">Sair</button></form>
 <p>Aqui aparecem apenas as contribuições do Neon.</p>
+<form method="get" action="/gestao">
+  <input type="hidden" name="export" value="xlsx">
+  <button type="submit">Exportar todas as contribuições (.xlsx)</button>
+</form>
 <form method="get" action="/gestao"><label>Protocolo <input name="protocol" maxlength="36" value="${escapeHtml(protocol ?? "")}" required></label> <button type="submit">Buscar</button> <a href="/gestao">Limpar</a></form>
 ${entries}${(prev || next) ? `<nav aria-label="Paginação">${prev} ${next}</nav>` : ""}`);
 }

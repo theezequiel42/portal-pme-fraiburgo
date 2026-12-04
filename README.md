@@ -30,13 +30,15 @@ As estratégias se vinculam ao objetivo, sem associação inferida com a meta im
 
 Formulário React, backend Node em Vercel Functions e PostgreSQL no Neon. Não há acesso ao Google no fluxo atual de coleta. As conexões de escrita, leitura da gestão e controle de tentativas são separadas; credenciais ficam exclusivamente no servidor. Veja [contrato do backend e procedimentos de operação](docs/neon-backend.md).
 
+A gestão permite exportar uma planilha XLSX privada com as contribuições do Neon, sem aplicar os filtros da tela. Veja [formato, privacidade e limites da exportação](docs/management.md).
+
 ReactDOMServer gera o catálogo integral e um estado inicial fechado; hydrateRoot usa a mesma árvore inicial. `App` não recebe configuração de coleta. Após hidratar, o cliente consulta `GET /api/collection`; apenas o status habilitado em tempo de execução permite preparar o formulário. `POST /api/contributions` valida contexto e campos e grava no PostgreSQL. A confirmação depende de releitura pelo backend. Falha de status impede iniciar a coleta; falha de envio não deve apagar o texto.
 
 Os seletores controlam tanto a leitura quanto o assunto da contribuição. Depois de preparar o formulário, trocar grupo/objetivo/modalidade/estratégia atualiza diretamente um formulário vazio; com texto preenchido, a troca exige confirmação antes de descartar o rascunho. Cancelar ou Escape preserva seletores, assunto e texto. Não há botão separado para alterar o assunto. Durante o envio, a troca não é aplicada; após falha incerta, permanece o aviso para tentar confirmar o pedido original antes de descartá-lo. Não há persistência local, analytics nem credenciais no frontend. Estratégias pertencem ao objetivo, não a uma meta inferida.
 
 ## Executar e verificar
 
-Node **22.23.1**, dependências fixadas em `package-lock.json`.
+Node **22.23.1**, dependências fixadas em `package-lock.json`. Os testes de XLSX usam Python 3 (biblioteca padrão) para ler o arquivo de forma independente.
 
 ```sh
 npm ci

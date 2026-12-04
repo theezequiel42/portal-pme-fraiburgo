@@ -2,6 +2,8 @@
 
 `/gestao` é uma área restrita à conta `admin`. Lista até 20 registros por página, em ordem decrescente de recebimento; aceita busca por protocolo completo. Datas são apresentadas no horário de Brasília. O formulário público não exige login. Não há edição, exclusão, CSV público ou acesso à planilha histórica pela gestão.
 
+O botão **Exportar todas as contribuições (.xlsx)** baixa uma planilha privada de todos os registros do Neon, independentemente da busca e da paginação. A exportação exige sessão válida e não consulta a planilha histórica. Datas ficam no horário de Brasília; data ausente fica em branco. Use armazenamento institucional autorizado e não compartilhe o arquivo fora da equipe autorizada. O portal recusa a exportação inteira se ela exceder 5.000 registros, 8.000.000 bytes na estimativa JSON da consulta, 32.767 unidades UTF-16 ou 253 quebras de linha em uma célula, ou 4.000.000 bytes no arquivo final. Nesse caso, solicite uma exportação supervisionada à equipe técnica.
+
 ## Configuração autorizada, somente Production
 
 1. No Neon do PME (`pme-fraiburgo`, branch `production`, banco `pme`), crie `pme_reader` via SQL com `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`, sem grupos administrativos nem propriedade. Aplique `db/003-reader.sql` como proprietário. Como role de runtime, confirme leitura de `pme.contributions` e ausência de escrita, DDL no schema `pme` ou leitura de `pme.blocked_protocols`. Não use `pme_writer`, não adicione permissões à role pública e não teste escrita com dados reais.
