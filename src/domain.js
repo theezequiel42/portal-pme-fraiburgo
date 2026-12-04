@@ -15,6 +15,8 @@ export const groups = [
   ["13", "Gestão Democrática", [18]],
   ["14", "Financiamento da Educação", [19]],
 ].map(([id, name, objectives]) => ({ id, name, objectives }));
+export const groupLabel = ({ id, name }) => `${id} — ${name}`;
+
 export function contextFor(catalog, groupId, objectiveId, mode, strategyId) {
   const group = groups.find((g) => g.id === groupId);
   const objective = catalog.objectives.find(
@@ -33,7 +35,7 @@ export function contextFor(catalog, groupId, objectiveId, mode, strategyId) {
       : null;
   if (mode === "Estratégia" && !strategy) return null;
   return {
-    group: `${group.id} — ${group.name}`,
+    group: groupLabel(group),
     objective: objective.label,
     mode,
     strategy: strategy ? `${strategy.label}: ${strategy.text}` : "",

@@ -71,7 +71,12 @@ try {
   assert.equal(await card.locator("details").evaluate((details) => details.open), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByLabel("De (Brasília)", { exact: true }).fill("2026-11-01");
-  await page.getByLabel("Grupo de trabalho (contém)").fill("Educação & Cultura");
+  const group = page.getByRole("combobox", { name: "Grupo de trabalho", exact: true });
+  assert.equal(await group.count(), 1);
+  assert.equal(await group.inputValue(), "");
+  assert.equal(await group.getByRole("option", { name: "Todos os grupos", exact: true }).count(), 1);
+  assert.equal(await group.getByRole("option", { name: "3 A — Fundamental — Anos Iniciais", exact: true }).count(), 1);
+  await group.selectOption({ label: "3 B — Fundamental — Anos Finais" });
   await page.getByLabel("Modalidade").selectOption("Estratégia");
   const [filterRequest] = await Promise.all([
     page.waitForRequest((req) => new URL(req.url()).searchParams.has("group")),
@@ -80,7 +85,7 @@ try {
   assert.equal(filterRequest.method(), "GET");
   const params = new URL(filterRequest.url()).searchParams;
   assert.deepEqual(Object.fromEntries(params), {
-    from: "2026-11-01", to: "", group: "Educação & Cultura", objective: "", mode: "Estratégia",
+    from: "2026-11-01", to: "", group: "3 B — Fundamental — Anos Finais", objective: "", mode: "Estratégia",
   });
   console.log("Gestão a 320 px: filtros sem rolagem horizontal e contribuição integral acessível por teclado.");
 } finally {

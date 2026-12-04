@@ -217,14 +217,16 @@ test("gestão recebe critérios combináveis só após autenticação", async (t
     calls.push(filters);
     return { records: [], hasNext: false, total: 0 };
   } });
-  const query = "from=2026-11-01&to=2026-11-30&group=Educa%C3%A7%C3%A3o&objective=Objetivo+1&mode=Estrat%C3%A9gia&page=2";
+  const query = "from=2026-11-01&to=2026-11-30&group=1+%E2%80%94+Educa%C3%A7%C3%A3o+Infantil&objective=Objetivo+1&mode=Estrat%C3%A9gia&page=2";
   assert.match((await send(`/gestao?${query}`)).text, /name="password"/);
   assert.deepEqual(calls, []);
   const cookie = cookieOf(await login(send));
   const read = (query) => send(`/gestao?${query}`, { headers: { cookie } });
-  assert.equal((await read(query)).status, 200);
+  const filtered = await read(query);
+  assert.equal(filtered.status, 200);
+  assert.match(filtered.text, /<option value="1 — Educação Infantil" selected>1 — Educação Infantil<\/option>/);
   assert.deepEqual(calls, [{ page: 2, protocol: null, from: "2026-11-01",
-    to: "2026-11-30", group: "Educação", objective: "Objetivo 1", mode: "Estratégia" }]);
+    to: "2026-11-30", group: "1 — Educação Infantil", objective: "Objetivo 1", mode: "Estratégia" }]);
   assert.equal((await read("group=&objective=&from=&to=&mode=")).status, 200);
   assert.deepEqual(calls.at(-1), { page: 1, protocol: null });
   for (const invalid of ["from=2026-02-29", "to=0000-01-01", "to=2026-11-1",
@@ -246,7 +248,7 @@ test("lista mostra contagem e mantém filtros ao trocar de página", async (t) =
   const read = (query) => send(`/gestao${query}`, { headers: { cookie } });
   const first = await read("?group=A+%26+B&from=2026-11-01");
   assert.match(first.text, /42 contribuições encontradas/);
-  assert.match(first.text, /name="group"[^>]*value="A &amp; B"/);
+  assert.match(first.text, /<option value="A &amp; B" selected>Filtro anterior: A &amp; B<\/option>/);
   assert.match(first.text, /href="\/gestao\?from=2026-11-01&amp;group=A\+%26\+B&amp;page=2"/);
   assert.match(first.text, /A exportação inclui todos os envios, mesmo com filtros ativos/);
   assert.match((await read("?group=A+%26+B&page=999")).text, /Página 999[\s\S]*Nenhuma contribuição nesta página/);

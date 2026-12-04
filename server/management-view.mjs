@@ -1,4 +1,5 @@
 import { criteriaKeys, managementModes } from "./management-store.mjs";
+import { groupLabel, groups } from "../src/domain.js";
 
 const escaped = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (input) => String(input).replace(/[&<>"']/g, (char) => escaped[char]);
@@ -43,6 +44,7 @@ function renderRecord(record) {
 }
 
 const countFormat = new Intl.NumberFormat("pt-BR");
+const groupLabels = groups.map(groupLabel);
 
 function pageHref(filters, number) {
   const query = new URLSearchParams();
@@ -54,12 +56,19 @@ function pageHref(filters, number) {
 function filterForm(filters) {
   const dateInput = (key, label) => `<label>${label}<input type="date" name="${key}" value="${escapeHtml(filters[key] ?? "")}"></label>`;
   const textInput = (key, label) => `<label>${label}<input name="${key}" maxlength="200" value="${escapeHtml(filters[key] ?? "")}"></label>`;
+  const groupOptions = groupLabels.map((label) => {
+    const text = escapeHtml(label);
+    return `<option value="${text}"${label === filters.group ? " selected" : ""}>${text}</option>`;
+  }).join("");
+  const previousGroup = filters.group && !groupLabels.includes(filters.group) ? escapeHtml(filters.group) : "";
+  const previousOption = previousGroup ? `<option value="${previousGroup}" selected>Filtro anterior: ${previousGroup}</option>` : "";
   const modes = managementModes.map((mode) => `<option${mode === filters.mode ? " selected" : ""}>${mode}</option>`).join("");
   return `<form method="get" action="/gestao">
     <fieldset><legend>Filtrar contribuições</legend>
       <div class="management-filters">
         ${dateInput("from", "De (Brasília)")}${dateInput("to", "Até (Brasília)")}
-        ${textInput("group", "Grupo de trabalho (contém)")}${textInput("objective", "Objetivo (contém)")}
+        <label>Grupo de trabalho<select name="group"><option value="">Todos os grupos</option>${groupOptions}${previousOption}</select></label>
+        ${textInput("objective", "Objetivo (contém)")}
         <label>Modalidade<select name="mode"><option value="">Todas</option>${modes}</select></label>
       </div>
       <button type="submit">Aplicar filtros</button> <a href="/gestao">Limpar filtros</a>
