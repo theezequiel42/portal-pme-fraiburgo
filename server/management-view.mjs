@@ -30,11 +30,16 @@ function renderRecord(record) {
   const received = record.received_at == null ? "Não registrada" : date.format(record.received_at);
   const metadata = [
     ["Recebido em (Brasília)", received], ["Grupo de trabalho", record.group_label],
-    ["Objetivo", record.objective], ["Modalidade", record.mode], ["Estratégia", record.strategy],
+    ["Modalidade", record.mode], ["Estratégia", record.strategy], ["Protocolo", record.request_id],
   ].map(([label, value]) => `<dt>${label}</dt><dd>${escapeHtml(value || "—")}</dd>`).join("");
   const texts = [["Problema", record.problem], ["Proposta", record.proposal], ["Justificativa", record.justification]]
     .map(([label, value]) => `<h3>${label}</h3><div class="management-text">${escapeHtml(value || "—")}</div>`).join("");
-  return `<article><h2>Protocolo ${escapeHtml(record.request_id)}</h2><dl>${metadata}</dl><details><summary>Ver contribuição</summary>${texts}</details></article>`;
+  const snippet = Array.from(record.proposal.trim().replace(/\s+/gu, " "));
+  const preview = snippet.length > 180 ? `${snippet.slice(0, 180).join("")}…` : snippet.join("");
+  return `<article><h2>${escapeHtml(record.objective || "Objetivo não registrado")}</h2>
+    <p class="management-preview">${escapeHtml(preview)}</p><dl class="management-metadata">${metadata}</dl>
+    <details><summary>Ver contribuição integral</summary>${texts}</details>
+  </article>`;
 }
 
 const countFormat = new Intl.NumberFormat("pt-BR");

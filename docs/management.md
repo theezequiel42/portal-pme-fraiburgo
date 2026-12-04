@@ -2,6 +2,8 @@
 
 `/gestao` é uma área restrita à conta `admin`. Lista até 20 registros por página, em ordem decrescente de recebimento; aceita busca por protocolo completo. Datas são apresentadas no horário de Brasília. O formulário público não exige login. Não há edição, exclusão, CSV público ou acesso à planilha histórica pela gestão.
 
+Use **Filtrar contribuições** para combinar período de Brasília, grupo, objetivo e modalidade. Os dois campos de texto buscam trechos dos rótulos gravados, sem distinguir maiúsculas e minúsculas do português, mas respeitando acentos. Não digite dados pessoais nos filtros: eles ficam no endereço da página. Os limites de data são inclusivos; contribuições sem data só aparecem quando não há filtro de período. A busca por protocolo completo é separada. A lista informa o total e preserva filtros ao paginar; o XLSX continua incluindo todos os envios. O cartão mostra um trecho da proposta; **Ver contribuição integral** mostra a redação original.
+
 O botão **Exportar todas as contribuições (.xlsx)** baixa uma planilha privada de todos os registros do Neon, independentemente da busca e da paginação. A exportação exige sessão válida e não consulta a planilha histórica. Datas ficam no horário de Brasília; data ausente fica em branco. Use armazenamento institucional autorizado e não compartilhe o arquivo fora da equipe autorizada. O portal recusa a exportação inteira se ela exceder 5.000 registros, 8.000.000 bytes na estimativa JSON da consulta, 32.767 unidades UTF-16 ou 253 quebras de linha em uma célula, ou 4.000.000 bytes no arquivo final. Nesse caso, solicite uma exportação supervisionada à equipe técnica.
 
 ## Configuração autorizada, somente Production

@@ -55,6 +55,34 @@ try {
   assert.deepEqual(exportRequest, { method: "GET", path: "/gestao" });
   console.log("Exportação acionável pelo teclado, sem carregar o filtro de protocolo.");
   console.log("Formulários de login e logout enviam a origem oficial.");
+
+  const full = `${"😀".repeat(181)}\nTexto integral & <literal>`;
+  html = listPage({ records: [{ request_id: protocol, received_at: null, group_label: "Educação",
+    objective: "Objetivo 1", mode: "Estratégia", strategy: "1.1", proposal: full,
+    problem: "Problema integral", justification: "" }], page: 1, protocol: null, hasNext: false });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.route(`${origin}/style.css`, (route) => route.fulfill({ path: "dist/style.css" }));
+  await page.goto(`${origin}/gestao`);
+  const card = page.getByRole("article");
+  assert.equal(await card.getByRole("heading", { name: "Objetivo 1", exact: true }).count(), 1);
+  assert.equal(await card.locator(".management-preview").textContent(), `${"😀".repeat(180)}…`);
+  await card.locator("summary").press("Enter");
+  assert.equal(await card.locator(".management-text").nth(1).textContent(), full);
+  assert.equal(await card.locator("details").evaluate((details) => details.open), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.getByLabel("De (Brasília)", { exact: true }).fill("2026-11-01");
+  await page.getByLabel("Grupo de trabalho (contém)").fill("Educação & Cultura");
+  await page.getByLabel("Modalidade").selectOption("Estratégia");
+  const [filterRequest] = await Promise.all([
+    page.waitForRequest((req) => new URL(req.url()).searchParams.has("group")),
+    page.getByRole("button", { name: "Aplicar filtros" }).press("Enter"),
+  ]);
+  assert.equal(filterRequest.method(), "GET");
+  const params = new URL(filterRequest.url()).searchParams;
+  assert.deepEqual(Object.fromEntries(params), {
+    from: "2026-11-01", to: "", group: "Educação & Cultura", objective: "", mode: "Estratégia",
+  });
+  console.log("Gestão a 320 px: filtros sem rolagem horizontal e contribuição integral acessível por teclado.");
 } finally {
   await browser.close();
 }

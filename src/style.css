@@ -67,6 +67,33 @@ main {
 .management-text {
   white-space: pre-wrap;
 }
+.management-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.management fieldset {
+  min-width: 0;
+}
+.management-filters label,
+.management-filters :is(input, select) {
+  display: block;
+  min-width: 0;
+  width: 100%;
+}
+.management-metadata {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.management-preview {
+  margin-block: 0.5rem;
+}
+@media (min-width: 40rem) {
+  .management-metadata {
+    grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+  }
+}
 h1 {
   font-size: 2rem;
   line-height: 1.2;
