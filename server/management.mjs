@@ -6,10 +6,12 @@ import {
 import { createManagementStore, validManagementFilter } from "./management-store.mjs";
 import { createLoginLimiter, loginKey } from "./management-limiter.mjs";
 import { listPage, loginPage, messagePage } from "./management-view.mjs";
+import { contributionsWorkbook, xlsxContentType } from "./management-xlsx.mjs";
 
 const host = "portal-pme.vercel.app";
 const origin = `https://${host}`;
 const maxBody = 4096;
+const maxExportFileBytes = 4000000;
 const authError = "Não foi possível acessar a gestão.";
 const readError = "Não foi possível consultar as contribuições.";
 
@@ -82,8 +84,7 @@ async function readForm(req) {
   return { action, username, password };
 }
 
-function filters(url) {
-  const params = new URL(url, origin).searchParams;
+function filters(params) {
   if (params.size > 1) return null;
   if (!params.size) return { page: 1, protocol: null };
   if (params.has("page")) {
@@ -119,17 +120,31 @@ function pooledQuery(connectionString, idleMessage) {
   return pool.query.bind(pool);
 }
 
-export function createManagementHandler({ env = process.env, list, limit, clock = Date.now } = {}) {
+export function createManagementHandler({ env = process.env, list, exportRows, limit, clock = Date.now } = {}) {
   const config = configuration(env);
   let store;
   let limiter = limit;
   let pendingLogins = 0;
-  function read(filter) {
-    if (list) return list(filter);
-    if (!store) {
-      store = createManagementStore(pooledQuery(config.databaseUrl, "pme_management_db_idle_error"));
+  function reader() {
+    store ??= createManagementStore(pooledQuery(config.databaseUrl, "pme_management_db_idle_error"));
+    return store;
+  }
+
+  async function download(res) {
+    try {
+      const records = await (exportRows ? exportRows() : reader().exportRows());
+      const file = records === null ? null : contributionsWorkbook(records);
+      if (file === null || file.length > maxExportFileBytes) {
+        return response(res, 413, messagePage("A exportação excede o limite do portal. Solicite a exportação à equipe técnica."));
+      }
+      return response(res, 200, file, {
+        "Content-Type": xlsxContentType,
+        "Content-Disposition": 'attachment; filename="contribuicoes-pme-fraiburgo.xlsx"',
+      });
+    } catch {
+      console.error("pme_management_export_failed");
+      return response(res, 503, messagePage("Não foi possível exportar as contribuições."));
     }
-    return store.list(filter);
   }
 
   return async function handler(req, res) {
@@ -168,9 +183,17 @@ export function createManagementHandler({ env = process.env, list, limit, clock 
       return response(res, 200, loginPage());
     }
     try {
-      const filter = filters(req.url);
+      const params = new URL(req.url, origin).searchParams;
+      if (params.has("export")) {
+        if (params.size !== 1 || params.get("export") !== "xlsx") {
+          return response(res, 400, messagePage("Exportação inválida."));
+        }
+        return download(res);
+      }
+      const filter = filters(params);
       if (!filter) return response(res, 400, messagePage("Filtro inválido."));
-      return response(res, 200, listPage({ ...filter, ...await read(filter) }));
+      const result = await (list ? list(filter) : reader().list(filter));
+      return response(res, 200, listPage({ ...filter, ...result }));
     } catch {
       console.error("pme_management_db_read_failed");
       return response(res, 503, messagePage(readError));

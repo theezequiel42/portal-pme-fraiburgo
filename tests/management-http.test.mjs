@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { scryptSync } from "node:crypto";
+import { randomBytes, scryptSync } from "node:crypto";
 import { createServer, request } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
+import { strFromU8, unzipSync } from "fflate";
 import { createManagementHandler } from "../server/management.mjs";
 
 const host = "portal-pme.vercel.app";
@@ -40,10 +41,12 @@ async function setup(t, options = {}) {
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return (path, { method = "GET", headers = {}, body } = {}) => new Promise((resolve, reject) => {
     const req = request({ hostname: "127.0.0.1", port: server.address().port, path, method, headers: { host, "x-vercel-forwarded-for": "192.0.2.1", ...headers } }, (res) => {
-      res.setEncoding("utf8");
-      let text = "";
-      res.on("data", (chunk) => { text += chunk; });
-      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text }));
+      const chunks = [];
+      res.on("data", (chunk) => { chunks.push(chunk); });
+      res.on("end", () => {
+        const bytes = Buffer.concat(chunks);
+        resolve({ status: res.statusCode, headers: res.headers, bytes, text: bytes.toString("utf8") });
+      });
       res.on("error", reject);
     });
     req.on("error", reject);
@@ -205,4 +208,70 @@ test("falha do Neon não vaza detalhes", async (t) => {
   assert.equal(res.status, 503);
   assert.match(res.text, /Não foi possível consultar as contribuições/);
   assert.doesNotMatch(res.text, /texto privado fixture/);
+});
+
+test("exportação usa a sessão da gestão e envia anexo privado", async (t) => {
+  let now = 1_790_000_000_000;
+  let reads = 0;
+  const send = await setup(t, { clock: () => now, exportRows: async () => {
+    reads++;
+    return [fixture];
+  } });
+  const paths = ["/gestao?export=xlsx", "/api/gestao?export=xlsx"];
+  for (const path of paths) {
+    const anon = await send(path);
+    assert.equal(anon.status, 200);
+    assert.match(anon.text, /name="password"/);
+    assert.equal(anon.headers["content-disposition"], undefined);
+    assert.equal((await send(path, { headers: { host: "preview.example" } })).status, 404);
+  }
+  assert.equal(reads, 0);
+  const cookie = cookieOf(await login(send));
+  for (const query of ["export=csv", "export=xlsx&export=xlsx", "export=xlsx&page=2", `export=xlsx&protocol=${fixture.request_id}`]) {
+    const invalid = await send(`/gestao?${query}`, { headers: { cookie } });
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.headers["content-disposition"], undefined);
+  }
+  assert.equal(reads, 0);
+  for (const path of paths) {
+    const file = await send(path, { headers: { cookie } });
+    assert.equal(file.status, 200);
+    assert.equal(file.headers["cache-control"], "private, no-store, max-age=0");
+    assert.equal(file.headers.vary, "Cookie");
+    assert.equal(file.headers["x-robots-tag"], "noindex, nofollow");
+    assert.equal(file.headers["content-type"], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    assert.equal(file.headers["content-disposition"], 'attachment; filename="contribuicoes-pme-fraiburgo.xlsx"');
+    const parts = unzipSync(file.bytes);
+    const sheet = strFromU8(parts["xl/worksheets/sheet1.xml"]);
+    assert.match(sheet, /<c r="G2" t="inlineStr"><is><t xml:space="preserve">&lt;script&gt;alert\(1\)&lt;\/script&gt;\nSegunda linha<\/t>/);
+    assert.ok(sheet.includes(fixture.request_id));
+  }
+  now += 1800 * 1000;
+  const expired = await send(paths[0], { headers: { cookie } });
+  assert.match(expired.text, /name="password"/);
+  assert.equal(expired.headers["content-disposition"], undefined);
+  assert.equal(reads, 2);
+});
+
+test("exportação grande ou indisponível não envia arquivo parcial", async (t) => {
+  const overCell = [{ ...fixture, proposal: "x".repeat(32768) }];
+  const noisy = randomBytes(4000000).toString("hex");
+  const overFile = Array.from({ length: 250 }, (_, i) => ({
+    ...fixture, proposal: noisy.slice(i * 32000, (i + 1) * 32000),
+  }));
+  const signedIn = await setup(t);
+  const cookie = cookieOf(await login(signedIn));
+  for (const [exportRows, status] of [
+    [async () => null, 413], [async () => overCell, 413], [async () => overFile, 413],
+    [async () => [{ ...fixture, proposal: "x\n".repeat(254) }], 413],
+    [async () => { throw Error("diagnóstico privado fixture"); }, 503],
+  ]) {
+    const send = await setup(t, { exportRows });
+    const res = await send("/gestao?export=xlsx", { headers: { cookie } });
+    assert.equal(res.status, status);
+    assert.equal(res.headers["content-disposition"], undefined);
+    assert.match(res.text, status === 413 ? /excede o limite/ : /Não foi possível exportar/);
+    assert.match(res.text, /Voltar para a gestão/);
+    assert.doesNotMatch(res.text, /diagnóstico privado fixture/);
+  }
 });
