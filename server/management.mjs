@@ -4,6 +4,7 @@ import {
   SESSION_COOKIE_NAME, SESSION_MAX_AGE, verifyPassword, verifySession,
 } from "./management-auth.mjs";
 import { createManagementStore, validManagementFilter } from "./management-store.mjs";
+import { createLoginLimiter, loginKey } from "./management-limiter.mjs";
 import { listPage, loginPage, messagePage } from "./management-view.mjs";
 
 const host = "portal-pme.vercel.app";
@@ -12,17 +13,24 @@ const maxBody = 4096;
 const authError = "Não foi possível acessar a gestão.";
 const readError = "Não foi possível consultar as contribuições.";
 
+function connectionUrl(value, role) {
+  const url = new URL(value);
+  if (!["postgres:", "postgresql:"].includes(url.protocol) || url.username !== role ||
+      !url.password || !/^[a-z0-9-]+-pooler\.(?:[a-z0-9-]+\.)*neon\.tech$/.test(url.hostname) ||
+      url.pathname !== "/pme" || url.href.includes("#") || url.search !== "?sslmode=verify-full") throw new Error("Invalid database configuration");
+  return url;
+}
+
 function configuration(env) {
   const verifierValue = env.PME_ADMIN_PASSWORD_HASH;
   const verifier = parseVerifier(verifierValue);
   if (env.VERCEL_ENV !== "production" || !verifier ||
       !/^[a-f0-9]{64}$/i.test(env.PME_ADMIN_SESSION_KEY ?? "") || env.PME_ADMIN_SESSION_KEY.length !== 64) return null;
   try {
-    const url = new URL(env.PME_ADMIN_DATABASE_URL);
-    if (!["postgres:", "postgresql:"].includes(url.protocol) || url.username !== "pme_reader" ||
-        !url.password || !/^[a-z0-9-]+-pooler\.(?:[a-z0-9-]+\.)*neon\.tech$/.test(url.hostname) ||
-        url.pathname !== "/pme" || url.href.includes("#") || url.search !== "?sslmode=verify-full") return null;
-    return { verifier, verifierValue, key: Buffer.from(env.PME_ADMIN_SESSION_KEY, "hex"), databaseUrl: url.href };
+    const reader = connectionUrl(env.PME_ADMIN_DATABASE_URL, "pme_reader");
+    const limiter = connectionUrl(env.PME_ADMIN_LIMITER_DATABASE_URL, "pme_login_limiter");
+    if (reader.host !== limiter.host) return null;
+    return { verifier, verifierValue, key: Buffer.from(env.PME_ADMIN_SESSION_KEY, "hex"), databaseUrl: reader.href, limiterUrl: limiter.href };
   } catch {
     return null;
   }
@@ -105,16 +113,21 @@ function redirect(res, token, age) {
   });
 }
 
-export function createManagementHandler({ env = process.env, list, clock = Date.now } = {}) {
+function pooledQuery(connectionString, idleMessage) {
+  const pool = new pg.Pool({ connectionString, max: 2, connectionTimeoutMillis: 4000 });
+  pool.on("error", () => console.error(idleMessage));
+  return pool.query.bind(pool);
+}
+
+export function createManagementHandler({ env = process.env, list, limit, clock = Date.now } = {}) {
   const config = configuration(env);
   let store;
+  let limiter = limit;
   let pendingLogins = 0;
   function read(filter) {
     if (list) return list(filter);
     if (!store) {
-      const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 2, connectionTimeoutMillis: 4000 });
-      pool.on("error", () => console.error("pme_management_db_idle_error"));
-      store = createManagementStore(pool.query.bind(pool));
+      store = createManagementStore(pooledQuery(config.databaseUrl, "pme_management_db_idle_error"));
     }
     return store.list(filter);
   }
@@ -127,10 +140,19 @@ export function createManagementHandler({ env = process.env, list, clock = Date.
         const { action, username, password } = await readForm(req);
         if (action === "logout") return redirect(res, "", 0);
         if (pendingLogins >= 2) return response(res, 503, loginPage(authError));
-        let valid;
         pendingLogins += 1;
+        let valid;
         try {
+          const ipKey = loginKey(req, config.key);
+          if (!ipKey) return response(res, 503, loginPage(authError));
+          limiter ??= createLoginLimiter(pooledQuery(config.limiterUrl, "pme_management_limiter_idle_error"));
+          const retry = await limiter(ipKey);
+          if (!Number.isInteger(retry) || retry < 0 || retry > 60) throw new Error("Invalid limiter reply");
+          if (retry) return response(res, 429, loginPage("Muitas tentativas. Aguarde antes de tentar novamente."), { "Retry-After": String(retry) });
           valid = await verifyPassword(password, config.verifier);
+        } catch {
+          console.error("pme_management_login_unavailable");
+          return response(res, 503, loginPage(authError));
         } finally {
           pendingLogins -= 1;
         }

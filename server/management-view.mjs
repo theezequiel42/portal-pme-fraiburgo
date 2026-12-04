@@ -5,7 +5,9 @@ const date = new Intl.DateTimeFormat("pt-BR", {
 });
 
 export function page(content) {
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gestão de contribuições — PME Fraiburgo</title><link rel="stylesheet" href="/style.css"></head><body><main class="management"><h1>Gestão de contribuições</h1>${content}</main></body></html>`;
+  // Override the site's no-referrer policy for these documents only: real
+  // form POSTs must send Origin, without sending a referrer cross-origin.
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="referrer" content="same-origin"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gestão de contribuições — PME Fraiburgo</title><link rel="stylesheet" href="/style.css"></head><body><main class="management"><h1>Gestão de contribuições</h1>${content}</main></body></html>`;
 }
 
 export function messagePage(message) {

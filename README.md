@@ -20,11 +20,15 @@ python3 scripts/extract-catalog.py
 
 As estratégias se vinculam ao objetivo, sem associação inferida com a meta imediatamente anterior. Rótulos editoriais dos grupos não fazem parte da transcrição legal.
 
-## Arquitetura atual aprovada
+## Produção
 
-O formulário continua público. A área `/gestao` tem login próprio e é somente leitura; veja [configuração e operação da gestão](docs/management.md).
+- [Portal público](https://portal-pme.vercel.app): qualquer pessoa pode enviar uma contribuição, sem login. Problema e justificativa são opcionais; proposta é obrigatória. O WAF limita envios a 10 tentativas por minuto por IP, o que pode afetar redes compartilhadas.
+- [Área de gestão](https://portal-pme.vercel.app/gestao): a conta `admin` consulta as contribuições do Neon em modo somente leitura, com paginação e busca por protocolo. A sessão expira em 30 minutos. O backend limita o login a 5 tentativas por IP a cada 60 segundos, com o mesmo contador para as duas rotas que chegam à Function. Veja [configuração, operação e rotação de credenciais](docs/management.md).
+- As novas contribuições são gravadas no PostgreSQL, no projeto Neon exclusivo do PME. A planilha anterior permanece como arquivo oficial do histórico. Não houve importação dos registros antigos: um reenvio recebe nova data e novo protocolo.
 
-Formulário React próprio, backend Node em Vercel Functions e armazenamento PostgreSQL em projeto Neon dedicado. Veja [contrato e procedimento de virada](docs/neon-backend.md). O código não depende do Google para coletar, mas a implantação anterior continua inalterada até a virada. Problema e justificativa são opcionais; proposta é obrigatória. Credenciais ficam exclusivamente no servidor.
+## Arquitetura
+
+Formulário React, backend Node em Vercel Functions e PostgreSQL no Neon. Não há acesso ao Google no fluxo atual de coleta. As conexões de escrita, leitura da gestão e controle de tentativas são separadas; credenciais ficam exclusivamente no servidor. Veja [contrato do backend e procedimentos de operação](docs/neon-backend.md).
 
 ReactDOMServer gera o catálogo integral e um estado inicial fechado; hydrateRoot usa a mesma árvore inicial. `App` não recebe configuração de coleta. Após hidratar, o cliente consulta `GET /api/collection`; apenas o status habilitado em tempo de execução permite preparar o formulário. `POST /api/contributions` valida contexto e campos e grava no PostgreSQL. A confirmação depende de releitura pelo backend. Falha de status impede iniciar a coleta; falha de envio não deve apagar o texto.
 
@@ -50,33 +54,11 @@ O build verifica as 464 linhas e gera somente HTML, JS, CSS e logo em `dist/`. P
 
 Compatibilidade local: `npm run build:institutional` gera os mesmos ativos estáticos fechados em `institutional/build/`, sem ler configuração privada; `npm run preview:institutional` serve somente essa raiz, com a mesma allowlist, CSP e porta. Não ativa coleta, não lê `forms.json` e não usa `dist` como fallback.
 
-## Histórico operacional — backend Google Sheets
+`npm run test:browser` cobre o formulário público com API interceptada e o preview em execução. `node scripts/management-browser-test.mjs` cobre a origem dos formulários de login e saída da gestão, sem acessar produção. Instalações novas podem precisar de `npx playwright install chromium`. Para testar consultas, permissões e concorrência com PostgreSQL real sem tocar em produção, use o [cluster descartável com TLS](docs/neon-backend.md#validação-local).
 
-Ver [implantação](docs/deployment.md) e [contrato do backend](docs/sheets-backend.md). As variáveis comuns de servidor são `COLLECTION_ENABLED`, `VERCEL_ENV`, `COLLECTION_ORIGIN` e `GOOGLE_SHEETS_ID`. A autenticação aceita conta de serviço ou, com `GOOGLE_AUTH_MODE=oauth`, a autorização Google existente, usando `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` e `GOOGLE_OAUTH_REFRESH_TOKEN` exclusivamente no servidor. Não criar nova conta de serviço quando o usuário autorizar reutilizar OAuth. Testes locais usam dados sintéticos; não equivalem a recebimento institucional. Resultados operacionais posteriores são registrados separadamente em `docs/validation.md`.
+## Histórico — Google Sheets e Forms
 
-A implementação inicial não realizou chamadas Google nem deploy. Posteriormente, o usuário autorizou configuração, publicação no projeto Vercel vinculado e abertura da coleta reutilizando a autorização OAuth Google existente. A operação confirmou planilha privada da SME, um teste técnico gravado e relido nos oito campos e produção habilitada. Nenhuma credencial do Hermes foi alterada; valores de OAuth foram cadastrados como Secrets apenas em Production. Referências reais da planilha, deploy e teste ficam em `institutional/collection.json`, ignorado e fora do build. Ver evidências atuais e histórico em [docs/validation.md](docs/validation.md).
-
-Foi ativada regra WAF de 10 tentativas POST por minuto por IP para `/api/contributions`; não autentica participantes e pode limitar uma rede escolar compartilhada. Capacidade operacional padrão de 500 contribuições, agora em uma única aba `Contribuições`, com uma linha por envio. Cabeçalhos legíveis, recebimento em horário de Brasília, filtro, primeira linha congelada, larguras adequadas, quebra de texto e linhas alternadas facilitam a sistematização. Protocolos são preservados. As abas individuais foram inicialmente ocultadas na migração; posteriormente, o usuário autorizou a limpeza dos testes e essas abas foram excluídas, junto com as linhas de teste. A tabela foi conferida vazia para início oficial, mantendo cabeçalho e formatação. O formato antigo não registrava data: a migração não inventa esse valor. Metadados técnicos invisíveis vinculados à planilha controlam duplicidade sem criar abas por pedido. Revogação/expiração da autorização OAuth pode interromper gravações; uma autorização ampla reutilizada não se torna restrita ao Sheets. Políticas de privacidade, retenção e participação continuam responsabilidade institucional.
-
-`npm run test:browser` cobre a interface com API interceptada; instalações novas podem precisar de `npx playwright install chromium`. Relatar separadamente esses testes locais e a gravação real verificada.
-
-## Histórico — pendências registradas para o backend Google Sheets
-
-Evolução futura, ainda não implementada: reduzir a dependência da autorização OAuth compartilhada com o Hermes e detectar indisponibilidade real antes de novos envios. Houve falha de renovação com `invalid_grant`, compatível com autorização expirada ou revogada, sem confirmação do motivo específico. A autorização foi renovada, o Secret de Production atualizado e a mesma versão republicada; o usuário confirmou a resolução do problema de envio.
-
-- [ ] Avaliar e, mediante aprovação específica, migrar para conta de serviço exclusiva do portal, compartilhando somente a planilha necessária como editora. O backend já suporta esse modo. Manter credenciais exclusivamente no servidor, como Secrets de Production, com proteção e rotação planejada; não alterar ou revogar a autorização do Hermes como parte da migração.
-- [ ] Se OAuth de usuário for mantido, separar o cliente/autorização do portal, solicitar somente os escopos necessários e verificar a configuração de produção no Google Cloud. Aplicativos externos em `Testing` com esses escopos estão sujeitos à validade de sete dias do refresh token; o estado atual do aplicativo não foi confirmado. Autorizações com escopos Gmail também podem ser invalidadas por troca de senha. Nenhuma dessas hipóteses foi comprovada como causa específica do incidente.
-- [ ] Implementar verificação periódica de renovação da autenticação e leitura do cabeçalho da planilha, sem criar contribuições, com alerta ao responsável. Atualmente, `GET /api/collection` verifica apenas a configuração estrutural e o ambiente, não a conectividade ou as permissões efetivas no Google.
-- [ ] Distinguir indisponibilidade temporária de fechamento institucional na interface, evitando novos envios quando a integração estiver indisponível, sem apagar rascunhos nem perder UUID/corpo de tentativas incertas que precisam de reconciliação.
-- [ ] Acrescentar diagnóstico interno por categoria de falha, sem registrar credenciais, tokens ou conteúdo das contribuições. Validar falhas de autenticação, leitura e recuperação com testes sintéticos; qualquer novo envio técnico real depende de autorização específica e releitura exata.
-
-Referência oficial: [expiração e invalidação de refresh tokens](https://developers.google.com/identity/protocols/oauth2#expiration). Esta pendência não autoriza migração, criação de credenciais, alteração de configuração ou nova publicação automaticamente.
-
-## Histórico — integração Google Forms descontinuada no portal
-
-Na arquitetura anterior, o usuário autorizou publicação do Forms, verificação de prefill e uma resposta identificada como TESTE TÉCNICO — DESCONSIDERAR. Os registros anteriores descrevem confirmação nativa e releitura dos sete campos via API, incorporação desktop/celular e preservação do iframe. Naquela etapa não havia planilha vinculada; a resposta estava no Forms. Esses fatos não comprovam integração com Sheets nem definem o estado atual de publicação de qualquer recurso externo.
-
-A configuração histórica permanece privada em `institutional/`, ignorada pelo Git, sem leitura ou migração automática. `PME_FORMS_CONFIG` não é mais usado. Não é necessário apagar ou inspecionar credenciais/configurações anteriores para construir o portal. A autorização histórica não autoriza novos envios autônomos. Documentos antigos sobre prefill/iframe devem ser lidos como histórico, não como instrução de ativação atual.
+Os fluxos antigos não são mais usados para receber contribuições. Veja [implantação anterior](docs/deployment.md), [contrato legado do Sheets](docs/sheets-backend.md) e [evidências históricas](docs/validation.md). A configuração institucional histórica fica fora do Git e do build; não é necessário acessar ou reativar essas integrações para operar o Neon.
 
 ## Identidade e navegação
 

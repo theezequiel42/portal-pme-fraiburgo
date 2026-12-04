@@ -15,6 +15,7 @@ const env = {
   PME_ADMIN_PASSWORD_HASH: verifier,
   PME_ADMIN_SESSION_KEY: "ab".repeat(32),
   PME_ADMIN_DATABASE_URL: "postgresql://pme_reader:fixture@ep-fixture-pooler.example.neon.tech/pme?sslmode=verify-full",
+  PME_ADMIN_LIMITER_DATABASE_URL: "postgresql://pme_login_limiter:fixture@ep-fixture-pooler.example.neon.tech/pme?sslmode=verify-full",
 };
 const fixture = {
   request_id: "12345678-abcd-4321-9876-123456789abc",
@@ -29,7 +30,7 @@ const fixture = {
 };
 
 async function setup(t, options = {}) {
-  const handler = createManagementHandler({ env, list: () => { throw Error("unexpected query"); }, ...options });
+  const handler = createManagementHandler({ env, limit: async () => 0, list: () => { throw Error("unexpected query"); }, ...options });
   const server = createServer((req, res) => {
     Object.defineProperty(req, "body", { get() { assert.fail("Must not read the adapter's lazy parser"); } });
     return handler(req, res);
@@ -38,7 +39,7 @@ async function setup(t, options = {}) {
   await once(server, "listening");
   t.after(() => new Promise((resolve) => server.close(resolve)));
   return (path, { method = "GET", headers = {}, body } = {}) => new Promise((resolve, reject) => {
-    const req = request({ hostname: "127.0.0.1", port: server.address().port, path, method, headers: { host, ...headers } }, (res) => {
+    const req = request({ hostname: "127.0.0.1", port: server.address().port, path, method, headers: { host, "x-vercel-forwarded-for": "192.0.2.1", ...headers } }, (res) => {
       res.setEncoding("utf8");
       let text = "";
       res.on("data", (chunk) => { text += chunk; });
@@ -78,6 +79,8 @@ test("preview, configuração inválida e host alternativo ficam fechados", asyn
     { VERCEL_ENV: "preview" }, { PME_ADMIN_SESSION_KEY: "invalid" }, { PME_ADMIN_PASSWORD_HASH: "invalid" },
     { PME_ADMIN_DATABASE_URL: env.PME_ADMIN_DATABASE_URL.replace("pme_reader", "pme_writer") },
     { PME_ADMIN_DATABASE_URL: `${env.PME_ADMIN_DATABASE_URL}&channel_binding=require` },
+    { PME_ADMIN_LIMITER_DATABASE_URL: "" },
+    { PME_ADMIN_LIMITER_DATABASE_URL: env.PME_ADMIN_DATABASE_URL },
   ]) {
     const closed = await setup(t, { env: { ...env, ...patch } });
     assert.equal((await closed("/gestao")).status, 404);
@@ -116,6 +119,34 @@ test("login inválido não distingue usuário de senha", async (t) => {
   assert.equal(wrongUser.text, wrongPassword.text);
   assert.match(wrongUser.text, /Usuário ou senha inválidos/);
   assert.equal(wrongUser.headers["set-cookie"], undefined);
+});
+
+test("login compartilha limite entre rotas, sem confiar em outros headers", async (t) => {
+  const keys = [];
+  const send = await setup(t, { limit: async (key) => { keys.push(key); return keys.length > 5 ? 23 : 0; } });
+  const body = "action=login&username=admin&password=fixture-invalida";
+  for (let i = 0; i < 6; i++) {
+    const headers = { "x-forwarded-for": `192.0.2.${i + 2}`, "x-vercel-forwarded-for": i === 5 ? "::ffff:192.0.2.1" : "192.0.2.1" };
+    const res = await post(send, body, headers, i % 2 ? "/api/gestao" : "/gestao");
+    assert.equal(res.status, i === 5 ? 429 : 401);
+    assert.equal(res.headers["retry-after"], i === 5 ? "23" : undefined);
+    assert.equal(res.headers["set-cookie"], undefined);
+  }
+  assert.equal(new Set(keys).size, 1);
+  assert.match(keys[0], /^[0-9a-f]{64}$/);
+  for (const ip of ["", "192.0.2.1, 192.0.2.2", "fe80::1%eth0"]) {
+    assert.equal((await post(send, body, { "x-vercel-forwarded-for": ip })).status, 503);
+  }
+  assert.equal((await post(send, "action=logout", { "x-vercel-forwarded-for": "" })).status, 303);
+  assert.equal(keys.length, 6);
+});
+
+test("falha do limitador fecha login sem expor o erro", async (t) => {
+  const send = await setup(t, { limit: async () => { throw new Error("falha privada fixture"); } });
+  const res = await login(send);
+  assert.equal(res.status, 503);
+  assert.equal(res.headers["set-cookie"], undefined);
+  assert.doesNotMatch(res.text, /falha privada fixture/);
 });
 
 test("limite de corpo e formato", async (t) => {
