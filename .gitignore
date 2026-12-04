@@ -14,3 +14,4 @@ credentials/
 .cache/
 .vercel/
 .env*
+.hermes/

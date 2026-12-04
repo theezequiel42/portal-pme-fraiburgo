@@ -172,8 +172,55 @@ export function importSnapshot(client, data, database = "pme") {
   });
 }
 
+function supplementRows(data) {
+  if (data.blocked.length) throw new Error("Importação complementar não altera bloqueios");
+  if (!data.contributions.length) throw new Error("Lote complementar vazio");
+  return JSON.stringify(data.contributions);
+}
+
+async function verifySupplement(client, rows, length) {
+  const { rows: [{ mismatch }] } = await client.query(
+    `WITH expected AS (${contributionsSource})
+     SELECT EXISTS (TABLE expected EXCEPT ALL
+       SELECT live.* FROM pme.contributions live JOIN expected USING (request_id)
+       WHERE NOT EXISTS (SELECT FROM pme.blocked_protocols b WHERE b.request_id = live.request_id)) AS mismatch`,
+    [rows],
+  );
+  if (mismatch) throw new Error("Divergência na conferência do lote complementar");
+  return { verified: length };
+}
+
+export async function verifyAppendedSnapshot(client, data, database = "pme") {
+  const rows = supplementRows(data);
+  return transaction(client, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY", database,
+    () => verifySupplement(client, rows, data.contributions.length));
+}
+
+export async function appendSnapshot(client, data, database = "pme") {
+  const rows = supplementRows(data);
+  return transaction(client, "BEGIN", database, async () => {
+    await client.query("SET LOCAL lock_timeout = '3s'; SET LOCAL statement_timeout = '15s'");
+    await client.query("LOCK TABLE pme.contributions, pme.blocked_protocols IN SHARE ROW EXCLUSIVE MODE");
+    const { rows: [{ protocol, replay, preserved }] } = await client.query(
+      `WITH source AS (${contributionsSource})
+       SELECT EXISTS (SELECT FROM source s WHERE
+         EXISTS (SELECT FROM pme.contributions c WHERE c.request_id = s.request_id) OR
+         EXISTS (SELECT FROM pme.blocked_protocols b WHERE b.request_id = s.request_id)) AS protocol,
+       EXISTS (SELECT FROM source s JOIN pme.contributions c ON
+         (s.group_label, s.objective, s.mode, s.strategy, s.problem, s.proposal, s.justification) =
+         (c.group_label, c.objective, c.mode, c.strategy, c.problem, c.proposal, c.justification)) AS replay,
+       (SELECT count(*)::int FROM pme.contributions) AS preserved`, [rows]);
+    if (protocol) throw new Error("Colisão de protocolo existente ou bloqueado");
+    if (replay) throw new Error("Conteúdo igual: possível reenvio");
+    const { rowCount: inserted } = await client.query(`INSERT INTO pme.contributions ${contributionsSource}`, [rows]);
+    if (inserted !== data.contributions.length) throw new Error("Divergência na contagem");
+    await verifySupplement(client, rows, inserted);
+    return { inserted, preserved };
+  });
+}
+
 async function run(mode, file, expectedHost) {
-  if (!["check", "import", "verify"].includes(mode) || !file)
+  if (!["check", "import", "verify", "append", "verify-append"].includes(mode) || !file)
     throw new Error("Argumentos inválidos");
   const data = convert(JSON.parse(await readFile(file, "utf8")));
   if (mode === "check")
@@ -203,10 +250,8 @@ async function run(mode, file, expectedHost) {
   });
   try {
     await client.connect();
-    return await (mode === "import" ? importSnapshot : verifySnapshot)(
-      client,
-      data,
-    );
+    const operations = { import: importSnapshot, verify: verifySnapshot, append: appendSnapshot, "verify-append": verifyAppendedSnapshot };
+    return await operations[mode](client, data);
   } finally {
     await client.end();
   }
@@ -221,7 +266,7 @@ if (
     console.log(JSON.stringify(await run(mode, file, host)));
   } catch {
     console.error(
-      "Operação não confirmada. Confira os argumentos, a fonte e o destino; se houve falha na importação, execute verify antes de tentar outra escrita.",
+      `Operação não confirmada. Confira a fonte e o destino; se houve falha durante a escrita, execute ${mode === "append" || mode === "verify-append" ? "verify-append" : "verify"} antes de tentar outra escrita.`,
     );
     process.exitCode = 1;
   }

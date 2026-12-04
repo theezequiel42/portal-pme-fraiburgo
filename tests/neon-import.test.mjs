@@ -37,6 +37,31 @@ const fixture = () => ({
 });
 const importer = () => import("../scripts/neon-import.mjs");
 
+test("supplement appends only, aborts on collisions, and verifies the batch", { skip: !connectionString }, async (t) => {
+  const pool = await postgresFixture(t);
+  await schema(pool);
+  const { convert, appendSnapshot, verifyAppendedSnapshot } = await importer();
+  const data = convert({ rows: [headers, row], blocked: [] });
+  await pool.query(`INSERT INTO pme.contributions VALUES ($1, now(), 'existing', 'o', 'Geral', '', '', 'p', '')`, [recent]);
+  await pool.query("INSERT INTO pme.blocked_protocols VALUES ($1)", [deleted]);
+  const client = await pool.connect();
+  try {
+    assert.equal(typeof appendSnapshot, "function");
+    await assert.rejects(appendSnapshot(client, { ...data, blocked: [deleted] }, "pme_test"), /bloqueios/);
+    await assert.rejects(appendSnapshot(client, { ...data, contributions: [{ ...data.contributions[0], request_id: deleted }] }, "pme_test"), /protocolo/);
+    await assert.rejects(appendSnapshot(client, { ...data, contributions: [{ ...data.contributions[0], request_id: recent }] }, "pme_test"), /protocolo/);
+    assert.deepEqual(await appendSnapshot(client, data, "pme_test"), { inserted: 1, preserved: 1 });
+    assert.deepEqual(await verifyAppendedSnapshot(client, data, "pme_test"), { verified: 1 });
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM pme.blocked_protocols")).rows[0].n, 1);
+    const changed = { ...data, contributions: [{ ...data.contributions[0], proposal: "altered" }] };
+    await assert.rejects(verifyAppendedSnapshot(client, changed, "pme_test"), /Divergência/);
+    await assert.rejects(appendSnapshot(client, { ...data, contributions: [{ ...data.contributions[0], request_id: "a0000000-0000-4000-8000-000000000004" }] }, "pme_test"), /possível reenvio/);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM pme.contributions")).rows[0].n, 2);
+  } finally {
+    client.release();
+  }
+});
+
 test("snapshot keeps literal cells, dates and protocol tombstones", async () => {
   const { convert } = await importer();
   const { contributions, blocked } = convert(fixture());
